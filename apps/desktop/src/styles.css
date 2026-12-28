@@ -290,17 +290,29 @@ svg { flex-shrink: 0; }
   text-overflow: ellipsis;
 }
 .slot-client, .rtt-pill { gap: 4px; }
-.visualizer { display: flex; flex-direction: column; flex: 1; min-height: 86px; border-radius: 10px; }
+.visualizer {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  margin-bottom: 10px;
+  min-height: 0;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 55%, color-mix(in srgb, var(--slot-color) 11%, #141322), #12111d);
+  border: 1px solid #ffffff12;
+}
 .visualizer.is-idle { opacity: .6; }
-.trigger-bars, .trigger-meter { display: flex; align-items: center; gap: 6px; }
-.trigger-meter { flex: 1; font-size: 11px; color: var(--text-secondary); }
+.trigger-bars { display: flex; align-items: center; gap: 12px; }
+.trigger-meter { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
 .trigger-label, .svg-label, .svg-abxy { font-weight: 800; }
-.trigger-val { min-width: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.trigger-track { flex: 1; height: 5px; background: #ffffff1a; border-radius: 4px; overflow: hidden; }
+.trigger-val { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; font-size: 10.5px; color: #9c9ab0; }
+.trigger-track { flex: 1; height: 6px; background: #ffffff18; border-radius: 999px; overflow: hidden; }
 .trigger-fill { height: 100%; }
 .trigger-fill-right { margin-left: auto; }
-.gamepad-svg { width: 100%; flex: 1; contain: size; min-height: 72px; }
-.svg-label, .svg-abxy { font-size: 9px; }
+.gamepad-svg { width: 100%; max-width: 244px; height: auto; aspect-ratio: 296 / 156; margin: 0 auto; display: block; flex: 0 1 auto; min-height: 0; }
+.svg-label, .svg-abxy { font-size: 9.5px; font-weight: 800; }
 .slot-actions, .slot-action-btns { gap: 5px; }
 .swap-control, .chip-btn {
   font-size: 12px;
@@ -757,6 +769,7 @@ svg { flex-shrink: 0; }
   .slots-grid { margin-bottom: 12px; }
   .slot-card { padding-block: 10px; }
   .slot-player-meta { margin: 5px 0; }
+  .visualizer { padding: 6px 8px 8px; gap: 6px; margin-bottom: 6px; }
   .room-actions { margin-top: 14px; }
 }
 @media (max-width: 860px) {

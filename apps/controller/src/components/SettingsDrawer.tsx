@@ -5,6 +5,7 @@ import type {
   SlotLabelMode,
   SwipeCameraConfig,
 } from '../mobileLayouts';
+import { TouchSafeSlider } from './TouchSafeSlider';
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -194,7 +195,7 @@ export function SettingsDrawer({
             </div>
             {stickMode === 'floating' && (
               <label className="toggle-row sub-toggle">
-                <span>浮动摇杆圆心跟随（反向变向更跟手）</span>
+                <span>浮动摇杆圆心微跟随（限幅跟随，默认关闭）</span>
                 <span className="ui-switch">
                   <input
                     type="checkbox"
@@ -248,21 +249,20 @@ export function SettingsDrawer({
 
           <div className="setting-block slider-block">
             <div className="slider-row">
-              <label htmlFor="sb-travel">
-                摇杆行程大小{' '}
+              <div className="slider-label">
+                <span>摇杆行程大小</span>
                 <strong>
                   {stickTravel}px · {travelHint}
                 </strong>
-              </label>
-              <input
+              </div>
+              <TouchSafeSlider
                 id="sb-travel"
-                type="range"
                 min={38}
                 max={72}
                 step={2}
                 value={stickTravel}
-                onChange={(e) => {
-                  const travel = Number(e.target.value);
+                ariaLabel="摇杆行程大小"
+                onChange={(travel) => {
                   if (isMobileHud) {
                     onUpdateMobileProfile({
                       ...activeMobileProfile,
@@ -277,47 +277,50 @@ export function SettingsDrawer({
             </div>
 
             <div className="slider-row">
-              <label htmlFor="sb-deadzone">
-                摇杆死区 <strong>{Math.round(settings.deadzone * 100)}%</strong>
-              </label>
-              <input
+              <div className="slider-label">
+                <span>摇杆死区</span>
+                <strong>{Math.round(settings.deadzone * 100)}%</strong>
+              </div>
+              <TouchSafeSlider
                 id="sb-deadzone"
-                type="range"
                 min={0}
                 max={0.35}
                 step={0.01}
                 value={settings.deadzone}
-                onChange={(e) => onUpdate({ deadzone: Number(e.target.value) })}
+                ariaLabel="摇杆死区"
+                onChange={(deadzone) => onUpdate({ deadzone })}
               />
             </div>
 
             <div className="slider-row">
-              <label htmlFor="sb-sens">
-                摇杆灵敏度 <strong>{settings.sensitivity.toFixed(2)}x</strong>
-              </label>
-              <input
+              <div className="slider-label">
+                <span>摇杆灵敏度</span>
+                <strong>{settings.sensitivity.toFixed(2)}x</strong>
+              </div>
+              <TouchSafeSlider
                 id="sb-sens"
-                type="range"
                 min={0.6}
                 max={1.6}
                 step={0.05}
                 value={settings.sensitivity}
-                onChange={(e) => onUpdate({ sensitivity: Number(e.target.value) })}
+                ariaLabel="摇杆灵敏度"
+                onChange={(sensitivity) => onUpdate({ sensitivity })}
               />
             </div>
 
             <div className="slider-row">
-              <label htmlFor="sb-opacity">
-                按键透明度 <strong>{Math.round(settings.globalOpacity * 100)}%</strong>
-              </label>
-              <input
+              <div className="slider-label">
+                <span>按键透明度</span>
+                <strong>{Math.round(settings.globalOpacity * 100)}%</strong>
+              </div>
+              <TouchSafeSlider
                 id="sb-opacity"
-                type="range"
                 min={0.35}
                 max={1.0}
                 step={0.05}
                 value={settings.globalOpacity}
-                onChange={(e) => onUpdate({ globalOpacity: Number(e.target.value) })}
+                ariaLabel="按键透明度"
+                onChange={(globalOpacity) => onUpdate({ globalOpacity })}
               />
             </div>
           </div>
@@ -343,55 +346,59 @@ export function SettingsDrawer({
               {activeMobileProfile.swipeCamera.enabled && (
                 <>
                   <div className="slider-row">
-                    <label>
-                      视角灵敏度 <strong>{activeMobileProfile.swipeCamera.sensitivity.toFixed(2)}x</strong>
-                    </label>
-                    <input
-                      type="range"
+                    <div className="slider-label">
+                      <span>视角灵敏度</span>
+                      <strong>{activeMobileProfile.swipeCamera.sensitivity.toFixed(2)}x</strong>
+                    </div>
+                    <TouchSafeSlider
                       min={0.4}
                       max={2.5}
                       step={0.05}
                       value={activeMobileProfile.swipeCamera.sensitivity}
-                      onChange={(e) => patchSwipe({ sensitivity: Number(e.target.value) })}
+                      ariaLabel="视角灵敏度"
+                      onChange={(sensitivity) => patchSwipe({ sensitivity })}
                     />
                   </div>
                   <div className="slider-row">
-                    <label>
-                      游戏死区补偿 <strong>{Math.round(activeMobileProfile.swipeCamera.gameDeadzoneComp * 100)}%</strong>
-                    </label>
-                    <input
-                      type="range"
+                    <div className="slider-label">
+                      <span>游戏死区补偿</span>
+                      <strong>{Math.round(activeMobileProfile.swipeCamera.gameDeadzoneComp * 100)}%</strong>
+                    </div>
+                    <TouchSafeSlider
                       min={0}
                       max={0.3}
                       step={0.01}
                       value={activeMobileProfile.swipeCamera.gameDeadzoneComp}
-                      onChange={(e) => patchSwipe({ gameDeadzoneComp: Number(e.target.value) })}
+                      ariaLabel="游戏死区补偿"
+                      onChange={(gameDeadzoneComp) => patchSwipe({ gameDeadzoneComp })}
                     />
                   </div>
                   <div className="slider-row">
-                    <label>
-                      加速曲线指数 <strong>{activeMobileProfile.swipeCamera.accelerationGamma.toFixed(2)}</strong>
-                    </label>
-                    <input
-                      type="range"
+                    <div className="slider-label">
+                      <span>加速曲线指数</span>
+                      <strong>{activeMobileProfile.swipeCamera.accelerationGamma.toFixed(2)}</strong>
+                    </div>
+                    <TouchSafeSlider
                       min={0.6}
                       max={1.3}
                       step={0.02}
                       value={activeMobileProfile.swipeCamera.accelerationGamma}
-                      onChange={(e) => patchSwipe({ accelerationGamma: Number(e.target.value) })}
+                      ariaLabel="加速曲线指数"
+                      onChange={(accelerationGamma) => patchSwipe({ accelerationGamma })}
                     />
                   </div>
                   <div className="slider-row">
-                    <label>
-                      停手衰减时间 <strong>{activeMobileProfile.swipeCamera.stopDecayMs}ms</strong>
-                    </label>
-                    <input
-                      type="range"
+                    <div className="slider-label">
+                      <span>停手衰减时间</span>
+                      <strong>{activeMobileProfile.swipeCamera.stopDecayMs}ms</strong>
+                    </div>
+                    <TouchSafeSlider
                       min={10}
                       max={60}
                       step={2}
                       value={activeMobileProfile.swipeCamera.stopDecayMs}
-                      onChange={(e) => patchSwipe({ stopDecayMs: Number(e.target.value) })}
+                      ariaLabel="停手衰减时间"
+                      onChange={(stopDecayMs) => patchSwipe({ stopDecayMs })}
                     />
                   </div>
                   <label className="toggle-row">
@@ -422,16 +429,17 @@ export function SettingsDrawer({
                   </label>
                   {activeMobileProfile.swipeCamera.edgeHoldTurn && (
                     <div className="slider-row">
-                      <label>
-                        边缘转向速度 <strong>{Math.round(activeMobileProfile.swipeCamera.edgeTurnSpeed * 100)}%</strong>
-                      </label>
-                      <input
-                        type="range"
+                      <div className="slider-label">
+                        <span>边缘转向速度</span>
+                        <strong>{Math.round(activeMobileProfile.swipeCamera.edgeTurnSpeed * 100)}%</strong>
+                      </div>
+                      <TouchSafeSlider
                         min={0.2}
                         max={0.8}
                         step={0.05}
                         value={activeMobileProfile.swipeCamera.edgeTurnSpeed}
-                        onChange={(e) => patchSwipe({ edgeTurnSpeed: Number(e.target.value) })}
+                        ariaLabel="边缘转向速度"
+                        onChange={(edgeTurnSpeed) => patchSwipe({ edgeTurnSpeed })}
                       />
                     </div>
                   )}

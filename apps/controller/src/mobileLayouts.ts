@@ -116,7 +116,7 @@ export const DEFAULT_SWIPE_CAMERA_CONFIG: SwipeCameraConfig = {
 
 export const DEFAULT_LEFT_STICK_CONFIG: LeftStickConfig = {
   mode: 'floating',
-  floatingFollow: true,
+  floatingFollow: false,
   zoneWidthPct: 45,
   anchorX: 18,
   anchorY: 64,

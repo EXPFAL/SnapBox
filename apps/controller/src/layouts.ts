@@ -164,7 +164,7 @@ export function createDefaultSettings(): ControllerSettings {
     activePreset: 'standard',
     activeMobileProfileId: 'builtin:mobile_party',
     stickMode: 'fixed',
-    floatingFollow: true,
+    floatingFollow: false,
     stickTravel: 54,
     deadzone: 0.1,
     sensitivity: 1.0,

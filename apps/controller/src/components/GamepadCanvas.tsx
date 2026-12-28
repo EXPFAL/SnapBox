@@ -31,6 +31,7 @@ import {
   type StickSide,
 } from '../touchEngine';
 import { HudBar } from './HudBar';
+import { TouchSafeSlider } from './TouchSafeSlider';
 
 interface GamepadCanvasProps {
   connection: SnapBoxConnection;
@@ -77,6 +78,7 @@ export function GamepadCanvas({
     left: null,
     right: null,
   });
+  const stickTouchAnchorRef = useRef<{ cx: number; cy: number } | null>(null);
   const rimLatchedRef = useRef<Record<StickSide, boolean>>({
     left: false,
     right: false,
@@ -116,6 +118,7 @@ export function GamepadCanvas({
   const clearAllInputs = useCallback(() => {
     aggregatorRef.current.resetAll();
     stickOriginsRef.current = { left: null, right: null };
+    stickTouchAnchorRef.current = null;
     rimLatchedRef.current = { left: false, right: false };
     lastDpadMaskRef.current = 0;
     setVisualButtons(0);
@@ -299,6 +302,9 @@ export function GamepadCanvas({
       sensitivity: settings.sensitivity,
       followOrigin,
       bounds,
+      anchorX: side === 'left' && followOrigin ? stickTouchAnchorRef.current?.cx : undefined,
+      anchorY: side === 'left' && followOrigin ? stickTouchAnchorRef.current?.cy : undefined,
+      maxFollowDrift: side === 'left' && followOrigin ? 24 : undefined,
     });
 
     if (!aggregatorRef.current.setStick(pointerId, side, step.x, step.y)) {
@@ -353,6 +359,9 @@ export function GamepadCanvas({
       cx: rect.left + rect.width / 2,
       cy: rect.top + rect.height / 2,
     };
+    if (side === 'left') {
+      stickTouchAnchorRef.current = null;
+    }
     rimLatchedRef.current[side] = false;
     updateStickVector(side, e.pointerId, e.clientX, e.clientY, false);
   };
@@ -386,6 +395,7 @@ export function GamepadCanvas({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     stickOriginsRef.current.left = { cx: e.clientX, cy: e.clientY };
+    stickTouchAnchorRef.current = { cx: e.clientX, cy: e.clientY };
     rimLatchedRef.current.left = false;
     setFloatingStick({
       originX: e.clientX - rect.left,
@@ -410,6 +420,7 @@ export function GamepadCanvas({
     if (editing || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
     e.preventDefault();
     stickOriginsRef.current.left = null;
+    stickTouchAnchorRef.current = null;
     rimLatchedRef.current.left = false;
     aggregatorRef.current.releasePointer(e.pointerId);
     setFloatingStick(null);
@@ -803,23 +814,24 @@ export function GamepadCanvas({
           <div className="editor-bar">
             <div className="editor-row">
               <strong className="editor-selected">{CONTROL_LABELS[selectedControl]}</strong>
-              <label className="editor-scale">
+              <div className="editor-scale">
                 <span>缩放 {selectedPlacement.scale.toFixed(2)}x</span>
-                <input
-                  type="range"
+                <TouchSafeSlider
+                  compact
                   min={0.65}
                   max={1.6}
                   step={0.05}
                   value={selectedPlacement.scale}
-                  onChange={(e) =>
+                  ariaLabel="控件缩放"
+                  onChange={(scale) =>
                     onChangeSettings(
                       updateControlPlacement(settings, settings.activePreset, selectedControl, {
-                        scale: Number(e.target.value),
+                        scale,
                       }),
                     )
                   }
                 />
-              </label>
+              </div>
               <button
                 type="button"
                 className="hud-btn"

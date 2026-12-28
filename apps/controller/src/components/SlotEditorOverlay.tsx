@@ -15,6 +15,7 @@ import {
   type SlotVisualTier,
   type XboxInputTarget,
 } from '../mobileLayouts';
+import { TouchSafeSlider } from './TouchSafeSlider';
 
 interface SlotEditorOverlayProps {
   canvasRef: RefObject<HTMLDivElement | null>;
@@ -605,18 +606,17 @@ export function SlotEditorOverlay({
                   ))}
                 </div>
                 <div className="slider-row">
-                  <label>
-                    单键缩放 <strong>{selectedSlot.scale.toFixed(2)}x</strong>
-                  </label>
-                  <input
-                    type="range"
+                  <div className="slider-label">
+                    <span>单键缩放</span>
+                    <strong>{selectedSlot.scale.toFixed(2)}x</strong>
+                  </div>
+                  <TouchSafeSlider
                     min={0.65}
                     max={1.6}
                     step={0.05}
                     value={selectedSlot.scale}
-                    onChange={(e) =>
-                      updateSlot(selectedSlot.id, { scale: Number(e.target.value) })
-                    }
+                    ariaLabel="单键缩放"
+                    onChange={(scale) => updateSlot(selectedSlot.id, { scale })}
                   />
                 </div>
                 <div className="segmented-3">

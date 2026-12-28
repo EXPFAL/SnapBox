@@ -65,6 +65,9 @@ export interface StickStepInput {
   sensitivity: number;
   followOrigin: boolean;
   bounds?: StickBounds;
+  anchorX?: number;
+  anchorY?: number;
+  maxFollowDrift?: number;
 }
 
 export interface StickStepResult {
@@ -101,6 +104,22 @@ export function computeStickStep(input: StickStepInput): StickStepResult {
   if (input.followOrigin && dist > safeRadius && dist > 0) {
     originX = input.pointerX - (dx / dist) * safeRadius;
     originY = input.pointerY - (dy / dist) * safeRadius;
+    if (
+      input.anchorX !== undefined &&
+      input.anchorY !== undefined &&
+      input.maxFollowDrift !== undefined &&
+      Number.isFinite(input.maxFollowDrift) &&
+      input.maxFollowDrift >= 0
+    ) {
+      const driftX = originX - input.anchorX;
+      const driftY = originY - input.anchorY;
+      const driftDist = Math.hypot(driftX, driftY);
+      if (driftDist > input.maxFollowDrift && driftDist > 0) {
+        const ratio = input.maxFollowDrift / driftDist;
+        originX = input.anchorX + driftX * ratio;
+        originY = input.anchorY + driftY * ratio;
+      }
+    }
     if (input.bounds) {
       originX = clampRange(originX, input.bounds.minX, input.bounds.maxX);
       originY = clampRange(originY, input.bounds.minY, input.bounds.maxY);

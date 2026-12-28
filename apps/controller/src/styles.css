@@ -865,6 +865,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--player-colo
   flex-direction: column;
   gap: 14px;
   touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .setting-block {
@@ -948,20 +950,109 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--player-colo
 .slider-row {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
-.slider-row label {
+.slider-row label,
+.slider-row .slider-label {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
   color: #cbd5e1;
 }
 
-.slider-row input[type='range'] {
+.touch-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  touch-action: pan-y;
+}
+
+.touch-slider.is-compact {
+  min-width: 96px;
+  gap: 0;
+}
+
+.touch-slider-step {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  touch-action: pan-y;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.touch-slider-step:active:not(:disabled) {
+  background: color-mix(in srgb, var(--player-color) 24%, transparent);
+  border-color: var(--player-color);
+}
+
+.touch-slider-step:disabled {
+  opacity: 0.35;
+}
+
+.touch-slider-track {
+  position: relative;
+  flex: 1;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.touch-slider-track:focus-visible .touch-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--player-color) 42%, transparent);
+}
+
+.touch-slider-rail {
+  position: relative;
   width: 100%;
-  accent-color: var(--player-color);
-  touch-action: auto;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.touch-slider-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--player-color) 65%, #ffffff),
+    var(--player-color)
+  );
+}
+
+.touch-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 2px solid var(--player-color);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.touch-slider.is-dragging .touch-slider-thumb {
+  transform: translate(-50%, -50%) scale(1.18);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--player-color) 32%, transparent), 0 3px 8px rgba(0, 0, 0, 0.5);
 }
 
 .toggle-block {
@@ -1535,6 +1626,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--player-colo
   flex-direction: column;
   gap: 12px;
   touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .inspector-section {

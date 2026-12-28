@@ -28,6 +28,10 @@ import {
   computeStickStep,
   resolveDpad8Way,
 } from '../src/touchEngine.js';
+import {
+  decideSliderGesture,
+  snapSliderValue,
+} from '../src/components/TouchSafeSlider.js';
 
 function createMemoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -215,7 +219,7 @@ describe('layouts and settings persistence', () => {
     expect(loaded.schemaVersion).toBe(2);
     expect(loaded.activeEngine).toBe('classic');
     expect(loaded.activePreset).toBe('party');
-    expect(loaded.floatingFollow).toBe(true);
+    expect(loaded.floatingFollow).toBe(false);
     expect(loaded.stickTravel).toBe(54);
     expect(loaded.buttonHaptics).toBe('light');
   });
@@ -400,6 +404,44 @@ describe('computeStickStep', () => {
     expect(step.deflection).toBeCloseTo(0.75, 4);
     expect(step.hitRim).toBe(false);
     expect(step.x).toBeCloseTo(0.75, 4);
+  });
+
+  it('leashes floating origin drift within maxFollowDrift around initial touchdown anchor', () => {
+    const step = computeStickStep({
+      pointerX: 300,
+      pointerY: 100,
+      originX: 100,
+      originY: 100,
+      radius: 50,
+      deadzone: 0.1,
+      sensitivity: 1,
+      followOrigin: true,
+      anchorX: 100,
+      anchorY: 100,
+      maxFollowDrift: 24,
+    });
+    expect(Math.hypot(step.originX - 100, step.originY - 100)).toBeLessThanOrEqual(24.001);
+    expect(step.originX).toBeCloseTo(124, 4);
+    expect(step.originY).toBeCloseTo(100, 4);
+    expect(step.knobX).toBeCloseTo(50, 4);
+    expect(step.hitRim).toBe(true);
+  });
+});
+
+describe('TouchSafeSlider helpers', () => {
+  it('snaps slider values cleanly without floating-point drift', () => {
+    expect(snapSliderValue(0.15 + 0.05, 0, 1, 0.05)).toBe(0.2);
+    expect(snapSliderValue(0.174, 0, 0.35, 0.01)).toBe(0.17);
+    expect(snapSliderValue(99, 38, 72, 2)).toBe(72);
+    expect(snapSliderValue(12, 38, 72, 2)).toBe(38);
+  });
+
+  it('yields vertical scroll gestures and locks deliberate horizontal drags', () => {
+    expect(decideSliderGesture(2, 12, false)).toBe('scroll');
+    expect(decideSliderGesture(4, -7, true)).toBe('scroll');
+    expect(decideSliderGesture(12, 3, false)).toBe('drag');
+    expect(decideSliderGesture(-5, 1, true)).toBe('drag');
+    expect(decideSliderGesture(3, 2, false)).toBe('pending');
   });
 });
 

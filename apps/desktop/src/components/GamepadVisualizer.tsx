@@ -90,7 +90,12 @@ export function GamepadVisualizer({
         </div>
       </div>
 
-      <svg viewBox="0 0 320 176" className="gamepad-svg" aria-label="Xbox 手柄实时状态预览">
+      <svg
+        viewBox="12 14 296 156"
+        preserveAspectRatio="xMidYMid meet"
+        className="gamepad-svg"
+        aria-label="Xbox 手柄实时状态预览"
+      >
         <defs>
           <filter id={glowId} x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="2.6" result="blur" />
@@ -100,14 +105,14 @@ export function GamepadVisualizer({
             </feMerge>
           </filter>
           <linearGradient id={shellGradId} x1="160" y1="34" x2="160" y2="166" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="#202834" />
-            <stop offset="0.32" stopColor="#141a23" />
-            <stop offset="1" stopColor="#0b0e14" />
+            <stop offset="0" stopColor="#2a2842" />
+            <stop offset="0.38" stopColor="#1b1a2e" />
+            <stop offset="1" stopColor="#12111e" />
           </linearGradient>
           <linearGradient id={rimGradId} x1="160" y1="36" x2="160" y2="164" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stopColor="rgba(255,255,255,0.28)" />
-            <stop offset="0.45" stopColor="rgba(255,255,255,0.08)" />
-            <stop offset="1" stopColor="rgba(255,255,255,0.04)" />
+            <stop offset="0" stopColor="rgba(255,255,255,0.34)" />
+            <stop offset="0.45" stopColor="rgba(255,255,255,0.12)" />
+            <stop offset="1" stopColor="rgba(255,255,255,0.05)" />
           </linearGradient>
           <linearGradient id={gripGradId} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="rgba(255,255,255,0.05)" />
@@ -163,7 +168,7 @@ export function GamepadVisualizer({
         {/* Contoured Bumpers (LB / RB) */}
         <path
           d="M52 34 C52 25 60 21 71 21 H102 C107 21 110 24 110 29 V35 H52 Z"
-          fill={pressed(ButtonMask.LEFT_SHOULDER) ? accentColor : 'rgba(30, 38, 49, 0.9)'}
+          fill={pressed(ButtonMask.LEFT_SHOULDER) ? accentColor : '#2d2b45'}
           stroke={pressed(ButtonMask.LEFT_SHOULDER) ? '#ffffff' : idleStroke}
           strokeWidth="1.2"
           filter={pressed(ButtonMask.LEFT_SHOULDER) ? `url(#${glowId})` : undefined}
@@ -173,14 +178,14 @@ export function GamepadVisualizer({
           y="31"
           textAnchor="middle"
           className="svg-label"
-          fill={pressed(ButtonMask.LEFT_SHOULDER) ? '#090d12' : '#cbd5e1'}
+          fill={pressed(ButtonMask.LEFT_SHOULDER) ? '#090d12' : '#e2e8f0'}
         >
           LB
         </text>
 
         <path
           d="M210 35 V29 C210 24 213 21 218 21 H249 C260 21 268 25 268 34 V35 Z"
-          fill={pressed(ButtonMask.RIGHT_SHOULDER) ? accentColor : 'rgba(30, 38, 49, 0.9)'}
+          fill={pressed(ButtonMask.RIGHT_SHOULDER) ? accentColor : '#2d2b45'}
           stroke={pressed(ButtonMask.RIGHT_SHOULDER) ? '#ffffff' : idleStroke}
           strokeWidth="1.2"
           filter={pressed(ButtonMask.RIGHT_SHOULDER) ? `url(#${glowId})` : undefined}
@@ -190,7 +195,7 @@ export function GamepadVisualizer({
           y="31"
           textAnchor="middle"
           className="svg-label"
-          fill={pressed(ButtonMask.RIGHT_SHOULDER) ? '#090d12' : '#cbd5e1'}
+          fill={pressed(ButtonMask.RIGHT_SHOULDER) ? '#090d12' : '#e2e8f0'}
         >
           RB
         </text>

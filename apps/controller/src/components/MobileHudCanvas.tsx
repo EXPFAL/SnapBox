@@ -99,6 +99,7 @@ export function MobileHudCanvas({
   const aggregatorRef = useRef(new TouchInputAggregator());
   const swipeEngineRef = useRef(new SwipeCameraEngine(profile.swipeCamera));
   const stickOriginRef = useRef<{ cx: number; cy: number } | null>(null);
+  const stickTouchAnchorRef = useRef<{ cx: number; cy: number } | null>(null);
   const rimLatchedRef = useRef(false);
   const sprintLatchedRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
@@ -167,6 +168,7 @@ export function MobileHudCanvas({
     aggregatorRef.current.resetAll();
     activeSlotPointersRef.current.clear();
     stickOriginRef.current = null;
+    stickTouchAnchorRef.current = null;
     rimLatchedRef.current = false;
     sprintLatchedRef.current = false;
     setPressedSlots([]);
@@ -251,6 +253,9 @@ export function MobileHudCanvas({
       sensitivity,
       followOrigin,
       bounds,
+      anchorX: followOrigin ? stickTouchAnchorRef.current?.cx : undefined,
+      anchorY: followOrigin ? stickTouchAnchorRef.current?.cy : undefined,
+      maxFollowDrift: followOrigin ? 24 : undefined,
     });
 
     if (!aggregatorRef.current.setStick(pointerId, 'left', step.x, step.y)) return;
@@ -301,6 +306,7 @@ export function MobileHudCanvas({
   const releaseLeftStick = (pointerId: number) => {
     if (aggregatorRef.current.getStickOwner('left') !== pointerId) return;
     stickOriginRef.current = null;
+    stickTouchAnchorRef.current = null;
     rimLatchedRef.current = false;
     sprintLatchedRef.current = false;
     aggregatorRef.current.setRimSprint(false);
@@ -318,6 +324,7 @@ export function MobileHudCanvas({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     stickOriginRef.current = { cx: e.clientX, cy: e.clientY };
+    stickTouchAnchorRef.current = { cx: e.clientX, cy: e.clientY };
     rimLatchedRef.current = false;
     setFloatingStick({
       originX: e.clientX - rect.left,
@@ -353,6 +360,7 @@ export function MobileHudCanvas({
       cx: rect.left + rect.width / 2,
       cy: rect.top + rect.height / 2,
     };
+    stickTouchAnchorRef.current = null;
     rimLatchedRef.current = false;
     updateLeftStick(e.pointerId, e.clientX, e.clientY, false);
   };
