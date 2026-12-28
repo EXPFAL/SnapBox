@@ -12,9 +12,11 @@ import {
   saveControllerSettings,
   updateControlPlacement,
 } from '../src/layouts.js';
+import { HapticsController } from '../src/haptics.js';
 import {
   TouchInputAggregator,
   applyStickCurve,
+  computeStickStep,
   resolveDpad8Way,
 } from '../src/touchEngine.js';
 
@@ -183,5 +185,128 @@ describe('layouts and settings persistence', () => {
 
     store.setItem(SETTINGS_STORAGE_KEY, '{corrupt json');
     expect(loadControllerSettings(store)).toEqual(createDefaultSettings());
+  });
+
+  it('migrates legacy saved settings lacking new feel fields', () => {
+    const store = createMemoryStorage();
+    store.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        activePreset: 'party',
+        stickMode: 'floating',
+        deadzone: 0.12,
+        sensitivity: 1.1,
+        globalOpacity: 0.8,
+        hapticsEnabled: true,
+        visualRumbleEnabled: true,
+        customLayouts: {},
+      }),
+    );
+    const loaded = loadControllerSettings(store);
+    expect(loaded.activePreset).toBe('party');
+    expect(loaded.floatingFollow).toBe(true);
+    expect(loaded.stickTravel).toBe(54);
+    expect(loaded.buttonHaptics).toBe('light');
+  });
+});
+
+describe('computeStickStep', () => {
+  it('pulls floating origin behind thumb beyond radius and clamps to bounds', () => {
+    const step = computeStickStep({
+      pointerX: 250,
+      pointerY: 100,
+      originX: 100,
+      originY: 100,
+      radius: 50,
+      deadzone: 0.1,
+      sensitivity: 1,
+      followOrigin: true,
+      bounds: { minX: 60, maxX: 180, minY: 60, maxY: 200 },
+    });
+    // Without clamp origin would be 200; clamped to maxX 180.
+    expect(step.originX).toBe(180);
+    expect(step.originY).toBe(100);
+    expect(step.knobX).toBeCloseTo(50, 4);
+    expect(step.hitRim).toBe(true);
+    expect(step.x).toBeCloseTo(1, 4);
+  });
+
+  it('keeps origin fixed when followOrigin is false and scales travel radius', () => {
+    const step = computeStickStep({
+      pointerX: 160,
+      pointerY: 100,
+      originX: 100,
+      originY: 100,
+      radius: 80,
+      deadzone: 0,
+      sensitivity: 1,
+      followOrigin: false,
+    });
+    expect(step.originX).toBe(100);
+    expect(step.knobX).toBe(60);
+    expect(step.deflection).toBeCloseTo(0.75, 4);
+    expect(step.hitRim).toBe(false);
+    expect(step.x).toBeCloseTo(0.75, 4);
+  });
+});
+
+describe('HapticsController', () => {
+  it('triggers crisp Android button taps and ignores non-Android or off mode', () => {
+    const calls: Array<number | number[]> = [];
+    let now = 1000;
+    const haptics = new HapticsController({
+      vibrateFn: (p) => {
+        calls.push(p);
+        return true;
+      },
+      nowFn: () => now,
+    });
+
+    haptics.setClientType('web-ios');
+    haptics.triggerButtonTap('normal');
+    expect(calls).toHaveLength(0);
+
+    haptics.setClientType('web-android');
+    haptics.setButtonHaptics('light');
+    haptics.triggerButtonTap('normal');
+    now += 30;
+    haptics.triggerButtonTap('heavy');
+    now += 30;
+    haptics.setButtonHaptics('medium');
+    haptics.triggerButtonTap('tick');
+    expect(calls).toEqual([9, 13, 10]);
+
+    haptics.setButtonHaptics('off');
+    now += 50;
+    haptics.triggerButtonTap('normal');
+    expect(calls).toHaveLength(3);
+  });
+
+  it('protects active game rumble from being cancelled by button taps', () => {
+    const calls: Array<number | number[]> = [];
+    let now = 1000;
+    const haptics = new HapticsController({
+      vibrateFn: (p) => {
+        calls.push(p);
+        return true;
+      },
+      nowFn: () => now,
+    });
+
+    haptics.setClientType('web-android');
+    haptics.triggerGameRumble(200, 0);
+    expect(calls).toHaveLength(1);
+
+    // During active rumble window, button tap must be suppressed.
+    now += 40;
+    haptics.triggerButtonTap('normal');
+    expect(calls).toHaveLength(1);
+
+    // Zero rumble stops immediately and re-enables button taps.
+    haptics.triggerGameRumble(0, 0);
+    expect(calls[calls.length - 1]).toBe(0);
+    now += 30;
+    haptics.triggerButtonTap('normal');
+    expect(calls[calls.length - 1]).toBe(9);
   });
 });

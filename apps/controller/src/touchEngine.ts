@@ -47,6 +47,96 @@ export function applyStickCurve(
   };
 }
 
+export interface StickBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface StickStepInput {
+  pointerX: number;
+  pointerY: number;
+  originX: number;
+  originY: number;
+  radius: number;
+  deadzone: number;
+  sensitivity: number;
+  followOrigin: boolean;
+  bounds?: StickBounds;
+}
+
+export interface StickStepResult {
+  originX: number;
+  originY: number;
+  knobX: number;
+  knobY: number;
+  x: number;
+  y: number;
+  deflection: number;
+  hitRim: boolean;
+}
+
+function clampRange(value: number, min: number, max: number): number {
+  if (min > max) return (min + max) / 2;
+  if (value < min) return min;
+  if (value > max) return max;
+  return value;
+}
+
+/**
+ * Compute one step of analog stick physics.
+ * When `followOrigin` is true and the thumb drags beyond `radius`, the stick
+ * origin smoothly follows behind the thumb so direction reversals feel instant.
+ */
+export function computeStickStep(input: StickStepInput): StickStepResult {
+  const safeRadius = Math.max(12, Number.isFinite(input.radius) ? input.radius : 44);
+  let originX = input.originX;
+  let originY = input.originY;
+  let dx = input.pointerX - originX;
+  let dy = input.pointerY - originY;
+  let dist = Math.hypot(dx, dy);
+
+  if (input.followOrigin && dist > safeRadius && dist > 0) {
+    originX = input.pointerX - (dx / dist) * safeRadius;
+    originY = input.pointerY - (dy / dist) * safeRadius;
+    if (input.bounds) {
+      originX = clampRange(originX, input.bounds.minX, input.bounds.maxX);
+      originY = clampRange(originY, input.bounds.minY, input.bounds.maxY);
+    }
+    dx = input.pointerX - originX;
+    dy = input.pointerY - originY;
+    dist = Math.hypot(dx, dy);
+  }
+
+  let knobX = dx;
+  let knobY = dy;
+  if (dist > safeRadius && dist > 0) {
+    knobX = (dx / dist) * safeRadius;
+    knobY = (dy / dist) * safeRadius;
+  }
+
+  const deflection = Math.min(1, dist / safeRadius);
+  const hitRim = deflection >= 0.96;
+  const curved = applyStickCurve(
+    knobX / safeRadius,
+    -knobY / safeRadius,
+    input.deadzone,
+    input.sensitivity,
+  );
+
+  return {
+    originX,
+    originY,
+    knobX,
+    knobY,
+    x: curved.x,
+    y: curved.y,
+    deflection,
+    hitRim,
+  };
+}
+
 /**
  * Resolve a D-Pad touch offset (screen coordinates: +dx right, +dy down) into
  * an 8-way XInput ButtonMask combination.

@@ -1,3 +1,5 @@
+import type { ButtonHapticsMode } from './haptics.js';
+
 export type LayoutPresetId = 'standard' | 'party' | 'fighting';
 
 export type StickMode = 'fixed' | 'floating';
@@ -32,10 +34,13 @@ export type PresetLayoutConfig = Record<ControlId, ControlPlacement>;
 export interface ControllerSettings {
   activePreset: LayoutPresetId;
   stickMode: StickMode;
+  floatingFollow: boolean;
+  stickTravel: number;
   deadzone: number;
   sensitivity: number;
   globalOpacity: number;
   hapticsEnabled: boolean;
+  buttonHaptics: ButtonHapticsMode;
   visualRumbleEnabled: boolean;
   customLayouts: Partial<Record<LayoutPresetId, PresetLayoutConfig>>;
 }
@@ -150,10 +155,13 @@ export function createDefaultSettings(): ControllerSettings {
   return {
     activePreset: 'standard',
     stickMode: 'fixed',
+    floatingFollow: true,
+    stickTravel: 54,
     deadzone: 0.1,
     sensitivity: 1.0,
     globalOpacity: 0.9,
     hapticsEnabled: true,
+    buttonHaptics: 'light',
     visualRumbleEnabled: true,
     customLayouts: {},
   };
@@ -241,6 +249,10 @@ function isStickMode(value: unknown): value is StickMode {
   return value === 'fixed' || value === 'floating';
 }
 
+function isButtonHapticsMode(value: unknown): value is ButtonHapticsMode {
+  return value === 'off' || value === 'light' || value === 'medium';
+}
+
 function parseCustomLayout(raw: unknown, fallback: PresetLayoutConfig): PresetLayoutConfig | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return undefined;
@@ -289,6 +301,12 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
     return {
       activePreset: isPresetId(obj.activePreset) ? obj.activePreset : defaults.activePreset,
       stickMode: isStickMode(obj.stickMode) ? obj.stickMode : defaults.stickMode,
+      floatingFollow:
+        typeof obj.floatingFollow === 'boolean' ? obj.floatingFollow : defaults.floatingFollow,
+      stickTravel:
+        typeof obj.stickTravel === 'number'
+          ? Math.round(clamp(obj.stickTravel, 38, 72))
+          : defaults.stickTravel,
       deadzone:
         typeof obj.deadzone === 'number' ? clamp(obj.deadzone, 0, 0.35) : defaults.deadzone,
       sensitivity:
@@ -301,6 +319,9 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
           : defaults.globalOpacity,
       hapticsEnabled:
         typeof obj.hapticsEnabled === 'boolean' ? obj.hapticsEnabled : defaults.hapticsEnabled,
+      buttonHaptics: isButtonHapticsMode(obj.buttonHaptics)
+        ? obj.buttonHaptics
+        : defaults.buttonHaptics,
       visualRumbleEnabled:
         typeof obj.visualRumbleEnabled === 'boolean'
           ? obj.visualRumbleEnabled

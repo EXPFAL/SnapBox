@@ -1,3 +1,4 @@
+import type { ButtonHapticsMode } from '../haptics';
 import { PRESET_META, type ControllerSettings, type LayoutPresetId, type StickMode } from '../layouts';
 
 interface SettingsDrawerProps {
@@ -19,6 +20,9 @@ export function SettingsDrawer({
 
   const setPreset = (activePreset: LayoutPresetId) => onUpdate({ activePreset });
   const setStickMode = (stickMode: StickMode) => onUpdate({ stickMode });
+  const setButtonHaptics = (buttonHaptics: ButtonHapticsMode) => onUpdate({ buttonHaptics });
+  const travelHint =
+    settings.stickTravel <= 44 ? '紧凑' : settings.stickTravel >= 64 ? '宽行程' : '标准';
 
   return (
     <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="手柄设置">
@@ -66,9 +70,37 @@ export function SettingsDrawer({
                 浮动摇杆（随按随出）
               </button>
             </div>
+            {settings.stickMode === 'floating' && (
+              <label className="toggle-row sub-toggle">
+                <span>浮动摇杆圆心跟随（反向变向更跟手）</span>
+                <input
+                  type="checkbox"
+                  checked={settings.floatingFollow}
+                  onChange={(e) => onUpdate({ floatingFollow: e.target.checked })}
+                />
+              </label>
+            )}
           </div>
 
           <div className="setting-block slider-block">
+            <div className="slider-row">
+              <label htmlFor="sb-travel">
+                摇杆行程大小{' '}
+                <strong>
+                  {settings.stickTravel}px · {travelHint}
+                </strong>
+              </label>
+              <input
+                id="sb-travel"
+                type="range"
+                min={38}
+                max={72}
+                step={2}
+                value={settings.stickTravel}
+                onChange={(e) => onUpdate({ stickTravel: Number(e.target.value) })}
+              />
+            </div>
+
             <div className="slider-row">
               <label htmlFor="sb-deadzone">
                 摇杆死区 <strong>{Math.round(settings.deadzone * 100)}%</strong>
@@ -112,6 +144,33 @@ export function SettingsDrawer({
                 value={settings.globalOpacity}
                 onChange={(e) => onUpdate({ globalOpacity: Number(e.target.value) })}
               />
+            </div>
+          </div>
+
+          <div className="setting-block">
+            <span className="setting-title">按键微震动手感（Android）</span>
+            <div className="segmented-3">
+              <button
+                type="button"
+                className={settings.buttonHaptics === 'off' ? 'is-selected' : ''}
+                onClick={() => setButtonHaptics('off')}
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                className={settings.buttonHaptics === 'light' ? 'is-selected' : ''}
+                onClick={() => setButtonHaptics('light')}
+              >
+                轻触咔哒
+              </button>
+              <button
+                type="button"
+                className={settings.buttonHaptics === 'medium' ? 'is-selected' : ''}
+                onClick={() => setButtonHaptics('medium')}
+              >
+                强力反馈
+              </button>
             </div>
           </div>
 

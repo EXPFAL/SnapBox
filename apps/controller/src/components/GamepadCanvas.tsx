@@ -23,7 +23,13 @@ import {
   type ControlId,
   type ControllerSettings,
 } from '../layouts';
-import { TouchInputAggregator, applyStickCurve, resolveDpad8Way, type StickSide } from '../touchEngine';
+import {
+  TouchInputAggregator,
+  computeStickStep,
+  resolveDpad8Way,
+  type StickBounds,
+  type StickSide,
+} from '../touchEngine';
 
 interface GamepadCanvasProps {
   connection: SnapBoxConnection;
@@ -40,10 +46,20 @@ interface FloatingStickState {
   originY: number;
   knobX: number;
   knobY: number;
+  deflection: number;
+  angleDeg: number;
+  radius: number;
 }
 
-const STICK_RADIUS = 44;
+interface KnobVisual {
+  x: number;
+  y: number;
+  deflection: number;
+  angleDeg: number;
+}
+
 const DPAD_DEAD_RADIUS = 14;
+const IDLE_KNOB: KnobVisual = { x: 0, y: 0, deflection: 0, angleDeg: 0 };
 
 export function GamepadCanvas({
   connection,
@@ -60,6 +76,11 @@ export function GamepadCanvas({
     left: null,
     right: null,
   });
+  const rimLatchedRef = useRef<Record<StickSide, boolean>>({
+    left: false,
+    right: false,
+  });
+  const lastDpadMaskRef = useRef<number>(0);
   const dragRef = useRef<{
     pointerId: number;
     controlId: ControlId;
@@ -75,8 +96,8 @@ export function GamepadCanvas({
   const [visualButtons, setVisualButtons] = useState(0);
   const [visualLt, setVisualLt] = useState(0);
   const [visualRt, setVisualRt] = useState(0);
-  const [lsKnob, setLsKnob] = useState({ x: 0, y: 0 });
-  const [rsKnob, setRsKnob] = useState({ x: 0, y: 0 });
+  const [lsKnob, setLsKnob] = useState<KnobVisual>(IDLE_KNOB);
+  const [rsKnob, setRsKnob] = useState<KnobVisual>(IDLE_KNOB);
   const [floatingStick, setFloatingStick] = useState<FloatingStickState | null>(null);
 
   const layout = useMemo(() => getEffectiveLayout(settings), [settings]);
@@ -94,16 +115,17 @@ export function GamepadCanvas({
   const clearAllInputs = useCallback(() => {
     aggregatorRef.current.resetAll();
     stickOriginsRef.current = { left: null, right: null };
+    rimLatchedRef.current = { left: false, right: false };
+    lastDpadMaskRef.current = 0;
     setVisualButtons(0);
     setVisualLt(0);
     setVisualRt(0);
-    setLsKnob({ x: 0, y: 0 });
-    setRsKnob({ x: 0, y: 0 });
+    setLsKnob(IDLE_KNOB);
+    setRsKnob(IDLE_KNOB);
     setFloatingStick(null);
     connection.sendForceNeutral();
   }, [connection]);
 
-  // Force neutral whenever entering edit mode or losing page visibility/focus.
   useEffect(() => {
     if (editing) {
       clearAllInputs();
@@ -162,13 +184,14 @@ export function GamepadCanvas({
     }
   };
 
-  // Digital buttons
+  // Digital buttons with crisp Android tactile click
   const onBtnDown = (mask: number) => (e: PointerEvent<HTMLButtonElement>) => {
     if (editing) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     aggregatorRef.current.setButton(e.pointerId, mask);
+    connection.triggerButtonTap('normal');
     syncVisualAndSend();
   };
 
@@ -181,13 +204,14 @@ export function GamepadCanvas({
     }
   };
 
-  // Triggers (LT/RT)
+  // Triggers (LT/RT) with slightly heavier tactile tap
   const onTriggerDown = (side: 'left' | 'right') => (e: PointerEvent<HTMLButtonElement>) => {
     if (editing) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     aggregatorRef.current.setTrigger(e.pointerId, side, 1);
+    connection.triggerButtonTap('heavy');
     syncVisualAndSend();
   };
 
@@ -200,12 +224,16 @@ export function GamepadCanvas({
     }
   };
 
-  // 8-Way Sliding D-Pad
+  // 8-Way Sliding D-Pad with rising-edge directional tick
   const applyDpadFromPointer = (el: HTMLElement, pointerId: number, clientX: number, clientY: number) => {
     const rect = el.getBoundingClientRect();
     const dx = clientX - (rect.left + rect.width / 2);
     const dy = clientY - (rect.top + rect.height / 2);
     const mask = resolveDpad8Way(dx, dy, DPAD_DEAD_RADIUS);
+    if (mask !== lastDpadMaskRef.current && mask !== 0) {
+      connection.triggerButtonTap('tick');
+    }
+    lastDpadMaskRef.current = mask;
     aggregatorRef.current.setDpad(pointerId, mask);
     syncVisualAndSend();
   };
@@ -227,37 +255,93 @@ export function GamepadCanvas({
   const onDpadUp = (e: PointerEvent<HTMLDivElement>) => {
     if (editing) return;
     e.preventDefault();
+    lastDpadMaskRef.current = 0;
     if (aggregatorRef.current.releasePointer(e.pointerId)) {
       syncVisualAndSend();
     }
   };
 
-  // Analog sticks (fixed & floating)
-  const updateStickVector = (side: StickSide, pointerId: number, clientX: number, clientY: number) => {
+  // Scale-aware stick radii
+  const leftRadius = settings.stickTravel * layout.left_stick.scale;
+  const rightRadius = Math.max(34, (settings.stickTravel - 6) * layout.right_stick.scale);
+
+  // Unified stick update using computeStickStep (handles origin-follow leash + rim haptic tick)
+  const updateStickVector = (
+    side: StickSide,
+    pointerId: number,
+    clientX: number,
+    clientY: number,
+    followOrigin: boolean,
+  ) => {
     const origin = stickOriginsRef.current[side];
     if (!origin) return;
-    let dx = clientX - origin.cx;
-    let dy = clientY - origin.cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > STICK_RADIUS) {
-      dx = (dx / dist) * STICK_RADIUS;
-      dy = (dy / dist) * STICK_RADIUS;
+
+    const canvasRect = canvasRef.current?.getBoundingClientRect();
+    const radius = side === 'left' ? leftRadius : rightRadius;
+    let bounds: StickBounds | undefined;
+    if (followOrigin && canvasRect) {
+      bounds = {
+        minX: canvasRect.left + Math.min(radius, 48) + 6,
+        maxX: canvasRect.left + canvasRect.width * 0.52,
+        minY: canvasRect.top + Math.min(radius, 48) + 6,
+        maxY: canvasRect.bottom - Math.min(radius, 48) - 6,
+      };
     }
 
-    const rawNx = dx / STICK_RADIUS;
-    const rawNy = -dy / STICK_RADIUS; // screen +down -> stick +up
-    const curved = applyStickCurve(rawNx, rawNy, settings.deadzone, settings.sensitivity);
-    if (!aggregatorRef.current.setStick(pointerId, side, curved.x, curved.y)) {
+    const step = computeStickStep({
+      pointerX: clientX,
+      pointerY: clientY,
+      originX: origin.cx,
+      originY: origin.cy,
+      radius,
+      deadzone: settings.deadzone,
+      sensitivity: settings.sensitivity,
+      followOrigin,
+      bounds,
+    });
+
+    if (!aggregatorRef.current.setStick(pointerId, side, step.x, step.y)) {
       return;
     }
 
+    if (followOrigin) {
+      stickOriginsRef.current[side] = { cx: step.originX, cy: step.originY };
+    }
+
+    // Subtle rim bump haptic once when pushing stick to edge
+    if (step.hitRim && !rimLatchedRef.current[side]) {
+      rimLatchedRef.current[side] = true;
+      connection.triggerButtonTap('tick');
+    } else if (step.deflection < 0.78) {
+      rimLatchedRef.current[side] = false;
+    }
+
+    // Scale knob CSS offset back into local unscaled element space for fixed sticks.
+    const placementScale =
+      side === 'left' && settings.stickMode === 'fixed'
+        ? layout.left_stick.scale
+        : side === 'right'
+          ? layout.right_stick.scale
+          : 1;
+    const knobLocalX = step.knobX / placementScale;
+    const knobLocalY = step.knobY / placementScale;
+    const angleDeg = (Math.atan2(step.knobY, step.knobX) * 180) / Math.PI + 90;
+
     if (side === 'left') {
-      setLsKnob({ x: dx, y: dy });
-      if (settings.stickMode === 'floating') {
-        setFloatingStick((prev) => (prev ? { ...prev, knobX: dx, knobY: dy } : null));
+      setLsKnob({ x: knobLocalX, y: knobLocalY, deflection: step.deflection, angleDeg });
+      if (settings.stickMode === 'floating' && canvasRect) {
+        setFloatingStick({
+          originX: step.originX - canvasRect.left,
+          originY: step.originY - canvasRect.top,
+          knobX: step.knobX,
+          knobY: step.knobY,
+          deflection: step.deflection,
+          angleDeg,
+          radius: settings.stickTravel,
+        });
       }
     } else {
-      setRsKnob({ x: dx, y: dy });
+      setRsKnob({ x: knobLocalX, y: knobLocalY, deflection: step.deflection, angleDeg });
     }
     syncVisualAndSend();
   };
@@ -273,29 +357,31 @@ export function GamepadCanvas({
       cx: rect.left + rect.width / 2,
       cy: rect.top + rect.height / 2,
     };
-    updateStickVector(side, e.pointerId, e.clientX, e.clientY);
+    rimLatchedRef.current[side] = false;
+    updateStickVector(side, e.pointerId, e.clientX, e.clientY, false);
   };
 
   const onFixedStickMove = (side: StickSide) => (e: PointerEvent<HTMLDivElement>) => {
     if (editing || aggregatorRef.current.getStickOwner(side) !== e.pointerId) return;
     e.preventDefault();
-    updateStickVector(side, e.pointerId, e.clientX, e.clientY);
+    updateStickVector(side, e.pointerId, e.clientX, e.clientY, false);
   };
 
   const onFixedStickUp = (side: StickSide) => (e: PointerEvent<HTMLDivElement>) => {
     if (editing || aggregatorRef.current.getStickOwner(side) !== e.pointerId) return;
     e.preventDefault();
     stickOriginsRef.current[side] = null;
+    rimLatchedRef.current[side] = false;
     aggregatorRef.current.releasePointer(e.pointerId);
     if (side === 'left') {
-      setLsKnob({ x: 0, y: 0 });
+      setLsKnob(IDLE_KNOB);
     } else {
-      setRsKnob({ x: 0, y: 0 });
+      setRsKnob(IDLE_KNOB);
     }
     syncVisualAndSend();
   };
 
-  // Floating left-stick zone
+  // Floating left-stick zone with origin-follow leash
   const onFloatingDown = (e: PointerEvent<HTMLDivElement>) => {
     if (editing || settings.stickMode !== 'floating') return;
     if (aggregatorRef.current.hasStickOwner('left')) return;
@@ -304,11 +390,15 @@ export function GamepadCanvas({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     stickOriginsRef.current.left = { cx: e.clientX, cy: e.clientY };
+    rimLatchedRef.current.left = false;
     setFloatingStick({
       originX: e.clientX - rect.left,
       originY: e.clientY - rect.top,
       knobX: 0,
       knobY: 0,
+      deflection: 0,
+      angleDeg: 0,
+      radius: settings.stickTravel,
     });
     aggregatorRef.current.setStick(e.pointerId, 'left', 0, 0);
     syncVisualAndSend();
@@ -317,16 +407,17 @@ export function GamepadCanvas({
   const onFloatingMove = (e: PointerEvent<HTMLDivElement>) => {
     if (editing || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
     e.preventDefault();
-    updateStickVector('left', e.pointerId, e.clientX, e.clientY);
+    updateStickVector('left', e.pointerId, e.clientX, e.clientY, settings.floatingFollow);
   };
 
   const onFloatingUp = (e: PointerEvent<HTMLDivElement>) => {
     if (editing || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
     e.preventDefault();
     stickOriginsRef.current.left = null;
+    rimLatchedRef.current.left = false;
     aggregatorRef.current.releasePointer(e.pointerId);
     setFloatingStick(null);
-    setLsKnob({ x: 0, y: 0 });
+    setLsKnob(IDLE_KNOB);
     syncVisualAndSend();
   };
 
@@ -351,7 +442,6 @@ export function GamepadCanvas({
   const renderControlShell = (id: ControlId, content: React.ReactNode) => {
     const p = layout[id];
     if (!p.visible && !editing) return null;
-    // In floating mode (when not editing), hide the static left stick base until touched.
     if (id === 'left_stick' && settings.stickMode === 'floating' && !editing) return null;
 
     return (
@@ -376,6 +466,29 @@ export function GamepadCanvas({
     ? Math.max(session.rumble.largeMotor, session.rumble.smallMotor) / 255
     : 0;
   const selectedPlacement = layout[selectedControl];
+  const deadzonePct = Math.round(Math.max(4, settings.deadzone * 100));
+
+  const renderStickVisual = (knob: KnobVisual, sizeClass?: string) => (
+    <div
+      className={`stick-pad ${sizeClass ?? ''} ${knob.deflection > 0.08 ? 'is-active' : ''}`}
+      style={
+        {
+          '--stick-angle': `${knob.angleDeg}deg`,
+          '--stick-mag': knob.deflection,
+        } as CSSProperties
+      }
+    >
+      <div className="stick-rim-glow" />
+      <div
+        className="stick-deadzone-ring"
+        style={{ width: `${deadzonePct}%`, height: `${deadzonePct}%` }}
+      />
+      <div
+        className="stick-knob"
+        style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
+      />
+    </div>
+  );
 
   return (
     <div
@@ -385,7 +498,7 @@ export function GamepadCanvas({
           '--player-color': theme.color,
           boxShadow:
             rumbleStrength > 0.04
-              ? `inset 0 0 ${Math.round(52 * rumbleStrength)}px ${theme.color}`
+              ? `inset 0 0 ${Math.round(56 * rumbleStrength)}px ${theme.color}`
               : undefined,
         } as CSSProperties
       }
@@ -464,7 +577,7 @@ export function GamepadCanvas({
       )}
 
       <div ref={canvasRef} className={`gamepad-canvas ${editing ? 'show-grid' : ''}`}>
-        {/* Floating left stick capture zone */}
+        {/* Floating left stick capture zone with subtle idle ghost anchor */}
         {!editing && settings.stickMode === 'floating' && layout.left_stick.visible && (
           <div
             className="floating-stick-zone"
@@ -475,23 +588,34 @@ export function GamepadCanvas({
             aria-label="浮动左摇杆区域"
           >
             {!floatingStick && (
-              <span className="floating-hint">左侧任意按下移动摇杆</span>
+              <>
+                <div
+                  className="floating-ghost"
+                  style={{
+                    left: `${Math.min(82, layout.left_stick.x * 2)}%`,
+                    top: `${Math.max(15, Math.min(85, (layout.left_stick.y - 20) / 0.8))}%`,
+                  }}
+                >
+                  <div className="floating-ghost-knob" />
+                </div>
+                <span className="floating-hint">左侧任意按下移动摇杆</span>
+              </>
             )}
             {floatingStick && (
               <div
-                className="stick-pad floating-ring"
+                className="floating-ring-wrap"
                 style={{
                   left: `${floatingStick.originX}px`,
                   top: `${floatingStick.originY}px`,
                   opacity: settings.globalOpacity,
                 }}
               >
-                <div
-                  className="stick-knob"
-                  style={{
-                    transform: `translate(${floatingStick.knobX}px, ${floatingStick.knobY}px)`,
-                  }}
-                />
+                {renderStickVisual({
+                  x: floatingStick.knobX,
+                  y: floatingStick.knobY,
+                  deflection: floatingStick.deflection,
+                  angleDeg: floatingStick.angleDeg,
+                })}
               </div>
             )}
           </div>
@@ -547,39 +671,33 @@ export function GamepadCanvas({
           </button>,
         )}
 
-        {/* Fixed Left Stick */}
+        {/* Fixed Left Stick with expanded hit zone */}
         {renderControlShell(
           'left_stick',
           <div
-            className="stick-pad"
+            className="stick-hit-zone"
             onPointerDown={onFixedStickDown('left')}
             onPointerMove={onFixedStickMove('left')}
             onPointerUp={onFixedStickUp('left')}
             onPointerCancel={onFixedStickUp('left')}
             aria-label="左摇杆"
           >
-            <div
-              className="stick-knob"
-              style={{ transform: `translate(${lsKnob.x}px, ${lsKnob.y}px)` }}
-            />
+            {renderStickVisual(lsKnob)}
           </div>,
         )}
 
-        {/* Right Stick */}
+        {/* Right Stick with expanded hit zone */}
         {renderControlShell(
           'right_stick',
           <div
-            className="stick-pad stick-pad-sm"
+            className="stick-hit-zone stick-hit-zone-sm"
             onPointerDown={onFixedStickDown('right')}
             onPointerMove={onFixedStickMove('right')}
             onPointerUp={onFixedStickUp('right')}
             onPointerCancel={onFixedStickUp('right')}
             aria-label="右摇杆"
           >
-            <div
-              className="stick-knob"
-              style={{ transform: `translate(${rsKnob.x}px, ${rsKnob.y}px)` }}
-            />
+            {renderStickVisual(rsKnob, 'stick-pad-sm')}
           </div>,
         )}
 

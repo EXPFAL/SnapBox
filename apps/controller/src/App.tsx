@@ -37,6 +37,10 @@ export function App() {
     conn?.setHapticsEnabled(settings.hapticsEnabled);
   }, [conn, settings.hapticsEnabled]);
 
+  useEffect(() => {
+    conn?.setButtonHaptics(settings.buttonHaptics);
+  }, [conn, settings.buttonHaptics]);
+
   const handleChangeSettings = useCallback((next: ControllerSettings) => {
     setSettings(next);
     saveControllerSettings(next);
