@@ -178,7 +178,9 @@ fn open_joy_cpl() -> Result<(), String> {
 
 fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.unminimize();
+        if win.is_minimized().unwrap_or(false) {
+            let _ = win.unminimize();
+        }
         let _ = win.show();
         let _ = win.set_focus();
     }
@@ -268,33 +270,44 @@ fn spawn_background_tasks(app: AppHandle, room: Arc<RoomManager>, server: Arc<Se
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let (rumble_tx, mut rumble_rx) = unbounded_channel::<RumbleEvent>();
-    let driver = create_default_driver(rumble_tx);
-    let room = Arc::new(RoomManager::new(driver));
-    let server = Arc::new(ServerController::new(Arc::clone(&room)));
-    let selected_ip = Mutex::new(default_lan_ip());
-
-    let room_for_rumble = Arc::clone(&room);
     tauri::Builder::default()
-        .manage(AppState {
-            room: Arc::clone(&room),
-            server: Arc::clone(&server),
-            selected_ip,
-            minimize_to_tray: AtomicBool::new(true),
-        })
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // Defer outside the synchronous WM_COPYDATA WndProc so WebView2's
+            // cross-process COM SetIsVisible(true) call isn't rejected with
+            // RPC_E_CANTCALLOUT_ININPUTSYNCCALL (which leaves a white frame).
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(15)).await;
+                show_main_window(&handle);
+            });
+        }))
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<AppState>();
-                if state.minimize_to_tray.load(Ordering::Acquire) {
-                    api.prevent_close();
-                    let _ = window.hide();
-                } else {
-                    state.room.shutdown_all();
+                if let Some(state) = window.try_state::<AppState>() {
+                    if state.minimize_to_tray.load(Ordering::Acquire) {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        state.room.shutdown_all();
+                    }
                 }
             }
         })
-        .setup(move |app| {
-            let room_r = Arc::clone(&room_for_rumble);
+        .setup(|app| {
+            let (rumble_tx, mut rumble_rx) = unbounded_channel::<RumbleEvent>();
+            let driver = create_default_driver(rumble_tx);
+            let room = Arc::new(RoomManager::new(driver));
+            let server = Arc::new(ServerController::new(Arc::clone(&room)));
+            let selected_ip = Mutex::new(default_lan_ip());
+
+            app.manage(AppState {
+                room: Arc::clone(&room),
+                server: Arc::clone(&server),
+                selected_ip,
+                minimize_to_tray: AtomicBool::new(true),
+            });
+
+            let room_r = Arc::clone(&room);
             tauri::async_runtime::spawn(async move {
                 while let Some(ev) = rumble_rx.recv().await {
                     room_r.handle_rumble(ev.slot, ev.frame);
@@ -305,11 +318,13 @@ pub fn run() {
                 eprintln!("[tray] failed to initialize system tray: {err}");
             }
 
-            spawn_background_tasks(
-                app.handle().clone(),
-                Arc::clone(&room),
-                Arc::clone(&server),
-            );
+            spawn_background_tasks(app.handle().clone(), room, server);
+
+            // Create main window only after AppState, tray, and server tasks are ready
+            // to eliminate first-frame invoke('get_room_snapshot') race conditions.
+            if let Some(window_config) = app.config().app.windows.first().cloned() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?.build()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
