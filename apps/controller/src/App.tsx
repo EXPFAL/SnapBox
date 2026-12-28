@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SnapBoxConnection, type ControllerSessionState } from './connection';
-import { BasicGamepad } from './components/BasicGamepad';
+import { GamepadCanvas } from './components/GamepadCanvas';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import {
+  loadControllerSettings,
+  saveControllerSettings,
+  type ControllerSettings,
+} from './layouts';
 
 const INITIAL_SESSION: ControllerSessionState = {
   phase: 'connecting',
@@ -15,6 +21,9 @@ const INITIAL_SESSION: ControllerSessionState = {
 export function App() {
   const [conn, setConn] = useState<SnapBoxConnection | null>(null);
   const [session, setSession] = useState<ControllerSessionState>(INITIAL_SESSION);
+  const [settings, setSettings] = useState<ControllerSettings>(() => loadControllerSettings());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     const instance = new SnapBoxConnection(setSession);
@@ -24,6 +33,55 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    conn?.setHapticsEnabled(settings.hapticsEnabled);
+  }, [conn, settings.hapticsEnabled]);
+
+  const handleChangeSettings = useCallback((next: ControllerSettings) => {
+    setSettings(next);
+    saveControllerSettings(next);
+  }, []);
+
+  const handlePatchSettings = useCallback(
+    (patch: Partial<ControllerSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        saveControllerSettings(next);
+        return next;
+      });
+    },
+    [],
+  );
+
   if (!conn) return null;
-  return <BasicGamepad connection={conn} session={session} />;
+
+  return (
+    <>
+      <GamepadCanvas
+        connection={conn}
+        session={session}
+        settings={settings}
+        editing={editing}
+        onOpenSettings={() => {
+          setEditing(false);
+          setSettingsOpen(true);
+        }}
+        onSetEditing={(next) => {
+          if (next) setSettingsOpen(false);
+          setEditing(next);
+        }}
+        onChangeSettings={handleChangeSettings}
+      />
+      <SettingsDrawer
+        open={settingsOpen}
+        settings={settings}
+        onClose={() => setSettingsOpen(false)}
+        onUpdate={handlePatchSettings}
+        onEnterEditMode={() => {
+          setSettingsOpen(false);
+          setEditing(true);
+        }}
+      />
+    </>
+  );
 }

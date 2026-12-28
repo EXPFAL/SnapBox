@@ -1,0 +1,146 @@
+import { PRESET_META, type ControllerSettings, type LayoutPresetId, type StickMode } from '../layouts';
+
+interface SettingsDrawerProps {
+  open: boolean;
+  settings: ControllerSettings;
+  onClose: () => void;
+  onUpdate: (patch: Partial<ControllerSettings>) => void;
+  onEnterEditMode: () => void;
+}
+
+export function SettingsDrawer({
+  open,
+  settings,
+  onClose,
+  onUpdate,
+  onEnterEditMode,
+}: SettingsDrawerProps) {
+  if (!open) return null;
+
+  const setPreset = (activePreset: LayoutPresetId) => onUpdate({ activePreset });
+  const setStickMode = (stickMode: StickMode) => onUpdate({ stickMode });
+
+  return (
+    <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="手柄设置">
+      <div className="drawer-panel">
+        <div className="drawer-header">
+          <h2>手柄与触控设置</h2>
+          <button type="button" className="hud-btn" onClick={onClose}>
+            完成
+          </button>
+        </div>
+
+        <div className="drawer-scroll">
+          <div className="setting-block">
+            <span className="setting-title">布局预设</span>
+            <div className="preset-grid">
+              {PRESET_META.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`preset-card ${settings.activePreset === preset.id ? 'is-selected' : ''}`}
+                  onClick={() => setPreset(preset.id)}
+                >
+                  <strong>{preset.name}</strong>
+                  <span>{preset.description}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="setting-block">
+            <span className="setting-title">左摇杆模式</span>
+            <div className="segmented">
+              <button
+                type="button"
+                className={settings.stickMode === 'fixed' ? 'is-selected' : ''}
+                onClick={() => setStickMode('fixed')}
+              >
+                固定摇杆
+              </button>
+              <button
+                type="button"
+                className={settings.stickMode === 'floating' ? 'is-selected' : ''}
+                onClick={() => setStickMode('floating')}
+              >
+                浮动摇杆（随按随出）
+              </button>
+            </div>
+          </div>
+
+          <div className="setting-block slider-block">
+            <div className="slider-row">
+              <label htmlFor="sb-deadzone">
+                摇杆死区 <strong>{Math.round(settings.deadzone * 100)}%</strong>
+              </label>
+              <input
+                id="sb-deadzone"
+                type="range"
+                min={0}
+                max={0.35}
+                step={0.01}
+                value={settings.deadzone}
+                onChange={(e) => onUpdate({ deadzone: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className="slider-row">
+              <label htmlFor="sb-sens">
+                摇杆灵敏度 <strong>{settings.sensitivity.toFixed(2)}x</strong>
+              </label>
+              <input
+                id="sb-sens"
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.05}
+                value={settings.sensitivity}
+                onChange={(e) => onUpdate({ sensitivity: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className="slider-row">
+              <label htmlFor="sb-opacity">
+                按键透明度 <strong>{Math.round(settings.globalOpacity * 100)}%</strong>
+              </label>
+              <input
+                id="sb-opacity"
+                type="range"
+                min={0.35}
+                max={1.0}
+                step={0.05}
+                value={settings.globalOpacity}
+                onChange={(e) => onUpdate({ globalOpacity: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+
+          <div className="setting-block toggle-block">
+            <label className="toggle-row">
+              <span>Android 马达震动反馈</span>
+              <input
+                type="checkbox"
+                checked={settings.hapticsEnabled}
+                onChange={(e) => onUpdate({ hapticsEnabled: e.target.checked })}
+              />
+            </label>
+            <label className="toggle-row">
+              <span>屏幕边缘震动脉冲（iOS 推荐）</span>
+              <input
+                type="checkbox"
+                checked={settings.visualRumbleEnabled}
+                onChange={(e) => onUpdate({ visualRumbleEnabled: e.target.checked })}
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="drawer-footer">
+          <button type="button" className="btn-accent-full" onClick={onEnterEditMode}>
+            自定义按键布局（拖动 / 缩放 / 显隐）
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

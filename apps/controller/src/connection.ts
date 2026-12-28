@@ -92,6 +92,7 @@ export class SnapBoxConnection {
   private reconnectAttempt = 0;
   private terminal = false;
   private disposed = false;
+  private hapticsEnabled = true;
   private lastVibrateAt = 0;
   private readonly onState: (state: ControllerSessionState) => void;
   private state: ControllerSessionState = {
@@ -143,6 +144,13 @@ export class SnapBoxConnection {
     saveNickname(trimmed);
   }
 
+  public setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled;
+    if (!enabled && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(0);
+    }
+  }
+
   public manualReconnect(): void {
     this.terminal = false;
     this.reconnectAttempt = 0;
@@ -182,17 +190,23 @@ export class SnapBoxConnection {
     if (this.clientType !== 'web-android') return;
     if (typeof navigator.vibrate !== 'function') return;
 
-    const now = performance.now();
-    if (largeMotor === 0 && smallMotor === 0) {
+    if (!this.hapticsEnabled || (largeMotor === 0 && smallMotor === 0)) {
       navigator.vibrate(0);
       return;
     }
-    if (now - this.lastVibrateAt < 60) return;
+
+    const now = performance.now();
+    if (now - this.lastVibrateAt < 55) return;
     this.lastVibrateAt = now;
 
-    const strength = Math.max(largeMotor, smallMotor) / 255;
-    const duration = Math.round(25 + strength * 85);
-    navigator.vibrate(duration);
+    // Differentiate heavy low-frequency largeMotor vs crisp high-frequency smallMotor.
+    if (largeMotor >= smallMotor && largeMotor > 12) {
+      const strength = largeMotor / 255;
+      const duration = Math.round(35 + strength * 85);
+      navigator.vibrate(duration);
+    } else if (smallMotor > 12) {
+      navigator.vibrate([18, 16, 18]);
+    }
   }
 
   private connect(): void {
