@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DriverStatus, SystemDiagnostics } from '../types';
+import { Modal } from './Modal';
 
 interface SetupGuideModalProps {
   open: boolean;
@@ -77,7 +78,7 @@ export function SetupGuideModal({
   const driverReady = driverStatus.mode === 'connected';
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="环境检测与系统设置">
+    <Modal title="环境检测与系统设置" onClose={onClose}>
       <div className="modal-card setup-modal">
         <div className="modal-header">
           <div>
@@ -114,11 +115,11 @@ export function SetupGuideModal({
               </span>
             </div>
             <p className="setup-desc">
-              {driverReady
-                ? '虚拟 Xbox 360 驱动正常工作，游戏可直接识别 1P~4P 手柄与震动。'
-                : diagnostics.vigemServiceState === 'stopped'
-                  ? '系统已安装 ViGEmBus 驱动服务但当前处于停止状态，点击下方按钮一键管理员启动。'
-                  : '未检测到 ViGEmBus 驱动。无驱动时仍可在预览模式测试扫码与触控手感。'}
+              {driverStatus.mode === 'connected'
+                ? '驱动已就绪，游戏可识别最多四个虚拟 Xbox 360 手柄。'
+                : isTauri
+                  ? `预览模式：${driverStatus.reason}。可测试手机输入，暂时无法控制游戏。`
+                  : '网页预览无法检测驱动或连接手机。请在 SnapBox 桌面应用中完成设置。'}
             </p>
             <div className="setup-actions">
               {diagnostics.vigemServiceState === 'stopped' && (
@@ -213,7 +214,7 @@ export function SetupGuideModal({
                   开启后点击右上角关闭按钮会保留后台服务与手柄连接，可通过右下角托盘菜单退出。
                 </p>
               </div>
-              <label className="ui-switch">
+              <span className="ui-switch">
                 <input
                   type="checkbox"
                   checked={diagnostics.minimizeToTray}
@@ -225,7 +226,7 @@ export function SetupGuideModal({
                 <span className="ui-switch-track">
                   <span className="ui-switch-thumb" />
                 </span>
-              </label>
+              </span>
             </label>
           </section>
 
@@ -236,6 +237,6 @@ export function SetupGuideModal({
           )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

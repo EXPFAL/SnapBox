@@ -2,20 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  Lock,
-  Play,
-  QrCode,
-  RefreshCw,
-  Settings,
-  ShieldCheck,
-  Unlock,
+  ArrowUpRight, Check, Copy, Gamepad2, Lock, LockOpen,
+  Monitor, QrCode, Settings, ShieldCheck, ShieldAlert, Wifi,
 } from 'lucide-react';
-import { DEFAULT_GRACE_PERIOD_MS, PROTOCOL_VERSION, SLOT_THEMES } from '@snapbox/protocol';
-import { BrandMark } from './components/BrandMark';
+import { DEFAULT_GRACE_PERIOD_MS, PROTOCOL_VERSION } from '@snapbox/protocol';
 import { QrConnectModal } from './components/QrConnectModal';
 import { SetupGuideModal } from './components/SetupGuideModal';
 import { SlotCard } from './components/SlotCard';
@@ -56,8 +46,8 @@ export function App() {
   const [interfaces, setInterfaces] = useState<NetworkInterfaceInfo[]>([]);
   const [qrOpen, setQrOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [isTauri, setIsTauri] = useState(true);
-  const [reconnectingDriver, setReconnectingDriver] = useState(false);
 
   const refreshInterfaces = useCallback(async () => {
     try {
@@ -142,15 +132,10 @@ export function App() {
 
   const handleReconnectDriver = async () => {
     if (!isTauri) return;
-    setReconnectingDriver(true);
-    try {
-      await invoke('reconnect_vigem');
-      const snap = await invoke<RoomSnapshot>('get_room_snapshot');
-      setSnapshot(snap);
-      await refreshDiagnostics();
-    } finally {
-      setReconnectingDriver(false);
-    }
+    await invoke('reconnect_vigem');
+    const snap = await invoke<RoomSnapshot>('get_room_snapshot');
+    setSnapshot(snap);
+    await refreshDiagnostics();
   };
 
   const handleStartVigem = async () => {
@@ -198,138 +183,100 @@ export function App() {
   const connectUrl = `http://${snapshot.selectedIp}:${snapshot.serverPort}/`;
   const needsAttention =
     snapshot.driverStatus.mode !== 'connected' || !diagnostics.firewallRuleInstalled;
+  const driverReady = snapshot.driverStatus.mode === 'connected';
+
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
+
+  const copyAddress = async () => {
+    try {
+      await navigator.clipboard.writeText(connectUrl);
+      setCopied(true);
+    } catch {
+      setQrOpen(true);
+    }
+  };
 
   return (
     <main className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <BrandMark size={44} />
-          <div>
-            <div className="brand-title-row">
-              <h1>SnapBox</h1>
-              <div className="player-pips" title={`已连接 ${connectedCount}/4 位玩家`}>
-                {SLOT_THEMES.map((t) => {
-                  const s = snapshot.slots[t.slot];
-                  const active = s?.state === 'connected';
-                  const reconn = s?.state === 'reconnecting';
-                  return (
-                    <span
-                      key={t.slot}
-                      className={`pip ${active ? 'is-on' : reconn ? 'is-reconn' : ''}`}
-                      style={{ '--pip-color': t.color } as React.CSSProperties}
-                    />
-                  );
-                })}
-                <span className="pip-count">{connectedCount}/4</span>
-              </div>
-            </div>
-            <p className="brand-sub">
-              <span>局域网地址</span>
-              <code>{connectUrl}</code>
-            </p>
-          </div>
+          <img src="/snapbox.svg" alt="" width="40" height="40" />
+          SnapBox
         </div>
-
         <div className="header-actions">
-          <span className="pill pill-accent" title="开放协议版本">
-            <ShieldCheck size={14} />
-            v{snapshot.protocolVersion}
-          </span>
-
           <button
-            className="btn btn-secondary btn-with-dot"
+            className={`driver-status ${driverReady ? 'ready' : ''}`}
+            title={snapshot.driverStatus.mode === 'previewMode'
+              ? snapshot.driverStatus.reason
+              : 'ViGEmBus 已连接，游戏可识别虚拟手柄'}
+            onClick={() => setSetupOpen(true)}
+          >
+            {driverReady ? '驱动已就绪' : '预览模式'}
+          </button>
+          <button
+            className="btn btn-secondary settings-btn"
             onClick={() => setSetupOpen(true)}
             title="驱动、防火墙与托盘设置"
           >
-            <Settings size={15} />
-            环境与设置
+            <Settings size={17} />
+            环境设置
             {isTauri && needsAttention && <span className="attention-dot" />}
-          </button>
-
-          <button
-            className={`btn ${snapshot.roomLocked ? 'btn-warn' : 'btn-secondary'}`}
-            onClick={handleToggleLock}
-            disabled={!isTauri}
-            title="锁定后拒绝新设备入房，已保号设备仍可重连"
-          >
-            {snapshot.roomLocked ? <Lock size={15} /> : <Unlock size={15} />}
-            {snapshot.roomLocked ? '已锁房' : '锁房'}
-          </button>
-
-          <button className="btn btn-primary" onClick={() => setQrOpen(true)}>
-            <QrCode size={16} />
-            扫码加入
           </button>
         </div>
       </header>
 
-      {snapshot.driverStatus.mode === 'connected' ? (
-        <div className="driver-banner is-ok">
-          <div className="driver-banner-info">
-            <CheckCircle2 size={16} />
-            <span>ViGEmBus 虚拟手柄驱动已就绪，手机输入将实时映射为 Xbox 360 手柄。</span>
-          </div>
+      <section className="room" aria-label="局域网房间">
+        <h1>本地游戏房</h1>
+        <div className="room-address">
+          <Wifi size={18} />
+          <code>{connectUrl}</code>
           <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => void handleOpenJoyCpl()}
-            disabled={!isTauri}
+            className="copy-address"
+            onClick={copyAddress}
+            title={copied ? '已复制' : '复制连接地址'}
+            aria-label={copied ? '已复制' : '复制连接地址'}
           >
-            <ExternalLink size={13} />
-            打开 joy.cpl
+            {copied ? <Check size={16} /> : <Copy size={15} />}
           </button>
         </div>
-      ) : (
-        <div className="driver-banner is-preview">
-          <div className="driver-banner-info">
-            <AlertTriangle size={16} />
-            <span>
-              当前为<strong>预览模式</strong>（{snapshot.driverStatus.reason}）。UI 仍完整响应手机输入。
-            </span>
-          </div>
-          <div className="driver-banner-actions">
-            {diagnostics.vigemServiceState === 'stopped' && (
-              <button
-                className="btn btn-primary btn-sm"
-                onClick={() => void handleStartVigem()}
-                disabled={!isTauri}
-              >
-                <Play size={13} />
-                一键启动驱动
-              </button>
-            )}
-            {diagnostics.vigemServiceState === 'notInstalled' && (
-              <button
-                className="btn btn-primary btn-sm"
-                onClick={() => void handleOpenDownload()}
-                disabled={!isTauri}
-              >
-                <Download size={13} />
-                下载驱动
-              </button>
-            )}
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => setSetupOpen(true)}
-            >
-              环境向导
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => void handleReconnectDriver()}
-              disabled={!isTauri || reconnectingDriver}
-            >
-              <RefreshCw size={13} className={reconnectingDriver ? 'spin' : undefined} />
-              {reconnectingDriver ? '检测中...' : '重试'}
-            </button>
-          </div>
+        <div className="room-actions">
+          <button className="btn btn-primary" onClick={() => setQrOpen(true)}>
+            <QrCode size={19} />
+            {snapshot.bindError ? '检查网络' : snapshot.roomLocked ? '连接设置' : '扫码加入'}
+          </button>
+          <button
+            className={`btn ${snapshot.roomLocked ? 'btn-warn' : 'btn-secondary'}`}
+            onClick={handleToggleLock}
+            disabled={!isTauri}
+            title={isTauri ? '锁定后仅允许保号设备重连' : '请在桌面应用中管理房间'}
+          >
+            {snapshot.roomLocked ? <LockOpen size={17} /> : <Lock size={17} />}
+            {snapshot.roomLocked ? '解锁房间' : '锁定房间'}
+          </button>
         </div>
-      )}
+      </section>
 
+      <div className="section-title">
+        <h2>玩家席位 <span>{connectedCount} / 4</span></h2>
+        <button
+          className="test-btn"
+          onClick={() => void handleOpenJoyCpl()}
+          disabled={!isTauri}
+          title="打开 Windows 手柄测试 (joy.cpl)"
+        >
+          <Gamepad2 size={18} /> 手柄测试 <ArrowUpRight size={15} />
+        </button>
+      </div>
       <section className="slots-grid" aria-label="1P 到 4P 玩家槽位">
         {snapshot.slots.map((slot) => (
           <SlotCard
             key={slot.slot}
             slot={slot}
+            locked={snapshot.roomLocked}
             onSwap={handleSwap}
             onKick={handleKick}
             onTestRumble={handleTestRumble}
@@ -339,25 +286,15 @@ export function App() {
       </section>
 
       <footer className="statusbar">
-        <div className="statusbar-left">
-          <span>SnapBox v{snapshot.serverVersion}</span>
-          <span>·</span>
-          <span>
-            关闭窗口：{diagnostics.minimizeToTray ? '最小化到系统托盘' : '直接退出'}
-          </span>
-          <span>·</span>
-          <span>
-            防火墙：{diagnostics.firewallRuleInstalled ? '已放行专用网络' : '未配置'}
-          </span>
-        </div>
-        <button
-          className="text-btn"
-          onClick={() => void handleOpenJoyCpl()}
-          disabled={!isTauri}
-        >
-          <ExternalLink size={13} />
-          Windows 手柄测试 (joy.cpl)
+        <button onClick={() => setSetupOpen(true)}>
+          {isTauri && diagnostics.firewallRuleInstalled ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
+          防火墙{!isTauri ? '未检测' : diagnostics.firewallRuleInstalled ? '已放行' : '未配置'}
         </button>
+        <button onClick={() => setSetupOpen(true)}>
+          <Monitor size={15} />
+          {diagnostics.minimizeToTray ? '关闭时最小化到托盘' : '关闭时退出程序'}
+        </button>
+        <span title={`SnapBox Protocol v${snapshot.protocolVersion}`}>SnapBox v{snapshot.serverVersion}</span>
       </footer>
 
       <QrConnectModal
@@ -367,6 +304,8 @@ export function App() {
         selectedIp={snapshot.selectedIp}
         serverPort={snapshot.serverPort}
         bindError={snapshot.bindError}
+        isTauri={isTauri}
+        locked={snapshot.roomLocked}
         onRefreshInterfaces={refreshInterfaces}
         onSelectIp={handleSelectIp}
         onChangePort={handleChangePort}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Check, Copy, RefreshCw, ShieldAlert, X } from 'lucide-react';
 import type { NetworkInterfaceInfo } from '../types';
+import { Modal } from './Modal';
 
 interface QrConnectModalProps {
   open: boolean;
@@ -10,6 +11,8 @@ interface QrConnectModalProps {
   selectedIp: string;
   serverPort: number;
   bindError: string | null;
+  isTauri: boolean;
+  locked: boolean;
   onRefreshInterfaces: () => void;
   onSelectIp: (ip: string) => void;
   onChangePort: (port: number) => Promise<void>;
@@ -22,11 +25,13 @@ export function QrConnectModal({
   selectedIp,
   serverPort,
   bindError,
+  isTauri,
+  locked,
   onRefreshInterfaces,
   onSelectIp,
   onChangePort,
 }: QrConnectModalProps) {
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>('');
   const [copied, setCopied] = useState(false);
   const [portInput, setPortInput] = useState(String(serverPort));
   const [portBusy, setPortBusy] = useState(false);
@@ -40,6 +45,7 @@ export function QrConnectModal({
 
   useEffect(() => {
     if (!open) return;
+    setQrDataUrl('');
     let active = true;
     QRCode.toDataURL(connectUrl, {
       width: 280,
@@ -50,7 +56,7 @@ export function QrConnectModal({
         if (active) setQrDataUrl(url);
       })
       .catch(() => {
-        if (active) setQrDataUrl('');
+        if (active) setQrDataUrl(null);
       });
     return () => {
       active = false;
@@ -65,7 +71,7 @@ export function QrConnectModal({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      // Clipboard may be unavailable in non-secure web preview
+      document.querySelector<HTMLInputElement>('#snapbox-url')?.select();
     }
   };
 
@@ -87,12 +93,12 @@ export function QrConnectModal({
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="扫码加入房间">
+    <Modal title="扫码加入房间" onClose={onClose}>
       <div className="modal-card">
         <div className="modal-header">
           <div>
             <h2>扫码加入 SnapBox</h2>
-            <p>手机连接同一局域网 Wi-Fi，用相机或浏览器扫码即玩</p>
+            <p>{locked ? '房间已锁定，仅保号设备可以重连。' : '将手机和电脑连到同一局域网，用手机相机扫码。'}</p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="关闭弹窗">
             <X size={18} />
@@ -109,10 +115,10 @@ export function QrConnectModal({
               {qrDataUrl ? (
                 <img src={qrDataUrl} alt={`扫码打开 ${connectUrl}`} width={220} height={220} />
               ) : (
-                <div className="qr-placeholder">正在生成二维码...</div>
+                <div className="qr-placeholder">{qrDataUrl === null ? '生成失败，请使用连接地址' : '正在生成二维码…'}</div>
               )}
             </div>
-            <span className="qr-caption">对准扫码 · 秒变 Xbox 手柄</span>
+            <span className="qr-caption">{isTauri ? 'iOS Safari · Android Chrome' : '预览码 · 仅限本机'}</span>
           </div>
 
           <div className="modal-controls">
@@ -132,6 +138,7 @@ export function QrConnectModal({
                 <label htmlFor="snapbox-nic">选择局域网网卡</label>
                 <button
                   className="text-btn"
+                  disabled={!isTauri}
                   onClick={onRefreshInterfaces}
                   type="button"
                 >
@@ -141,6 +148,7 @@ export function QrConnectModal({
               </div>
               <select
                 id="snapbox-nic"
+                disabled={!isTauri}
                 value={selectedIp}
                 onChange={(e) => onSelectIp(e.target.value)}
               >
@@ -161,6 +169,7 @@ export function QrConnectModal({
               <div className="copy-row">
                 <input
                   id="snapbox-port"
+                  disabled={!isTauri}
                   type="number"
                   min={1024}
                   max={65535}
@@ -169,7 +178,7 @@ export function QrConnectModal({
                 />
                 <button
                   className="btn btn-secondary"
-                  disabled={portBusy}
+                  disabled={!isTauri || portBusy}
                   onClick={handleApplyPort}
                 >
                   {portBusy ? '切换中...' : '应用'}
@@ -183,13 +192,14 @@ export function QrConnectModal({
             <div className="firewall-tip">
               <ShieldAlert size={16} />
               <span>
-                如果手机打不开页面，请在 Windows 防火墙允许 SnapBox 通过「专用网络」，或放行 TCP 端口{' '}
-                <strong>{serverPort}</strong>。
+                {isTauri
+                  ? `无法连接？请在环境设置中允许 SnapBox 通过专用网络防火墙（TCP ${serverPort}）。`
+                  : '网页预览未启动局域网服务。请打开 SnapBox 桌面应用，扫描其中的二维码连接手机。'}
               </span>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

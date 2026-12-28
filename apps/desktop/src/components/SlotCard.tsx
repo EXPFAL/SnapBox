@@ -1,12 +1,13 @@
 import type { CSSProperties } from 'react';
-import { ArrowLeftRight, Gamepad2, LogOut, QrCode, Smartphone, Vibrate, Wifi } from 'lucide-react';
+import { ArrowLeftRight, Lock, LogOut, Plus, Smartphone, Vibrate, Wifi } from 'lucide-react';
 import { SLOT_THEMES } from '@snapbox/protocol';
 import type { SlotTelemetry } from '../types';
-import { PlayerLedRing } from './BrandMark';
+import { PixelPad } from './PixelPad';
 import { GamepadVisualizer } from './GamepadVisualizer';
 
 interface SlotCardProps {
   slot: SlotTelemetry;
+  locked: boolean;
   onSwap: (from: number, to: number) => void;
   onKick: (slot: number) => void;
   onTestRumble: (slot: number) => void;
@@ -33,7 +34,7 @@ function rttToneClass(rtt: number | null): string {
   return 'rtt-slow';
 }
 
-export function SlotCard({ slot, onSwap, onKick, onTestRumble, onOpenQr }: SlotCardProps) {
+export function SlotCard({ slot, locked, onSwap, onKick, onTestRumble, onOpenQr }: SlotCardProps) {
   const theme = SLOT_THEMES[slot.slot];
   const isConnected = slot.state === 'connected';
   const isReconnecting = slot.state === 'reconnecting';
@@ -45,41 +46,29 @@ export function SlotCard({ slot, onSwap, onKick, onTestRumble, onOpenQr }: SlotC
       style={{ '--slot-color': theme.color } as CSSProperties}
     >
       <div className="slot-header">
-        <div className="slot-identity">
-          <div className="slot-badge">
-            <PlayerLedRing slot={slot.slot} color={theme.color} active={isConnected} size={18} />
-            <span>{theme.label}</span>
-          </div>
-          {isOccupied && (
-            <div className="slot-player-meta">
-              <strong className="slot-nickname">{slot.nickname ?? `Player ${slot.slot + 1}`}</strong>
-              <span className="slot-client">
-                <Smartphone size={11} />
-                {clientTypeLabel(slot.clientType)}
-              </span>
-            </div>
-          )}
-        </div>
-
-        <div className="slot-status-group">
-          {isConnected && (
-            <span className={`rtt-pill ${rttToneClass(slot.rttMs)}`}>
-              <Wifi size={12} />
-              {slot.rttMs !== null ? `${slot.rttMs.toFixed(1)} ms` : '测速中'}
-            </span>
-          )}
-          <span className={`slot-state state-${slot.state}`}>
-            {isConnected
-              ? '已连接'
-              : isReconnecting
-                ? `保号中 ${slot.graceRemainingSec ?? 0}s`
-                : '空闲'}
-          </span>
-        </div>
+        <span className="slot-badge">{theme.label}</span>
+        <span className="slot-state">
+          {isConnected ? '已连接' : isReconnecting
+            ? `保号中 ${slot.graceRemainingSec ?? 0}s`
+            : locked ? '已锁定' : '等待加入'}
+        </span>
       </div>
 
       {isOccupied ? (
         <>
+          <div className="slot-player-meta">
+            <strong className="slot-nickname">{slot.nickname ?? `Player ${slot.slot + 1}`}</strong>
+            <span className="slot-client">
+              <Smartphone size={12} />
+              {clientTypeLabel(slot.clientType)}
+            </span>
+            {isConnected && (
+              <span className={`rtt-pill ${rttToneClass(slot.rttMs)}`}>
+                <Wifi size={12} />
+                {slot.rttMs !== null ? `${slot.rttMs.toFixed(1)} ms` : '测速中'}
+              </span>
+            )}
+          </div>
           <GamepadVisualizer
             input={slot.input}
             rumble={slot.rumble}
@@ -125,16 +114,14 @@ export function SlotCard({ slot, onSwap, onKick, onTestRumble, onOpenQr }: SlotC
           </div>
         </>
       ) : (
-        <button type="button" className="slot-empty-body" onClick={onOpenQr}>
-          <div className="empty-orbit">
-            <span className="empty-orbit-ring" />
-            <Gamepad2 size={30} />
-          </div>
-          <span className="empty-title">点击扫码加入 {theme.label}</span>
-          <small>
-            <QrCode size={12} />
-            iOS Safari / Android Chrome 零安装即连
-          </small>
+        <button type="button" className="slot-empty-body" onClick={onOpenQr} disabled={locked}>
+          <span className="sprite-stage">
+            <PixelPad />
+          </span>
+          <span className="empty-title">
+            {locked ? <Lock size={15} /> : <Plus size={17} />}
+            {locked ? '房间已锁定' : '连接手柄'}
+          </span>
         </button>
       )}
     </article>

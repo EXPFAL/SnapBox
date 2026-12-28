@@ -1,4 +1,5 @@
 import { SLOT_THEMES } from '@snapbox/protocol';
+import { Check, ChevronDown, LayoutGrid, Maximize, RefreshCw, Settings } from 'lucide-react';
 import type { ControllerSessionState, SnapBoxConnection } from '../connection';
 
 interface HudBarProps {
@@ -35,14 +36,17 @@ export function HudBar({
   return (
     <header className="hud-bar">
       <div className="hud-left">
-        <span className="hud-slot">
-          <span className="hud-led-dots" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => (
-              <i key={i} className={session.slot === i ? 'is-lit' : ''} />
-            ))}
+        <img src="./snapbox.svg" alt="SnapBox" width="28" height="28" />
+        {session.slot !== null && (
+          <span className="hud-slot">
+            <span className="hud-led-dots" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <i key={i} className={session.slot === i ? 'is-lit' : ''} />
+              ))}
+            </span>
+            {theme.label}
           </span>
-          {session.slot !== null ? theme.label : '--'}
-        </span>
+        )}
         <input
           className="hud-nickname"
           value={nickname}
@@ -59,7 +63,8 @@ export function HudBar({
           onClick={onOpenSettings}
           title="切换布局或引擎"
         >
-          {activeLabel}
+          <span>{activeLabel}</span>
+          <ChevronDown size={14} />
         </button>
       </div>
 
@@ -77,25 +82,31 @@ export function HudBar({
       </div>
 
       <div className="hud-right">
-        <button type="button" className="hud-btn" onClick={onOpenSettings}>
-          设置
+        <button type="button" className="hud-btn" onClick={onOpenSettings} aria-label="设置">
+          <Settings size={16} />
+          <span>设置</span>
         </button>
         <button
           type="button"
           className={`hud-btn ${editing ? 'is-active' : ''}`}
           onClick={onToggleEdit}
+          aria-label={editing ? '完成' : '布局'}
         >
-          {editing ? '完成' : '布局'}
+          {editing ? <Check size={16} /> : <LayoutGrid size={16} />}
+          <span>{editing ? '完成' : '布局'}</span>
         </button>
         <button
           type="button"
           className="hud-btn"
           onClick={() => connection.manualReconnect()}
+          aria-label="重连"
         >
-          重连
+          <RefreshCw size={16} />
+          <span>重连</span>
         </button>
-        <button type="button" className="hud-btn" onClick={handleFullscreen}>
-          全屏
+        <button type="button" className="hud-btn" onClick={handleFullscreen} aria-label="全屏">
+          <Maximize size={16} />
+          <span>全屏</span>
         </button>
       </div>
     </header>

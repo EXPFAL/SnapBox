@@ -23,7 +23,7 @@
 | `apps/desktop` | `@snapbox/desktop` — PC 桌面端 UI（React 19 + TypeScript + Vite） |
 | `apps/controller` | `@snapbox/controller` — 手机扫码网页手柄端（React 19 + TypeScript + Vite） |
 | `src-tauri` | Tauri v2 + Rust 后端（`axum`、`rust-embed`、`vigem-rust`、系统托盘与环境诊断） |
-| `scripts/generate-icons.mjs` | 零依赖 PNG / ICO 应用图标生成脚本 |
+| `scripts/generate-icons.mjs` | 用 Tauri CLI 从 `apps/public/snapbox.svg` 生成 Windows 和手机主屏幕图标 |
 
 ## 快速测试与开发命令
 
