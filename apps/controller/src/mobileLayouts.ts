@@ -1,7 +1,25 @@
-import { ButtonMask, type ButtonMaskKey } from '@snapbox/protocol';
+import {
+  ButtonMask,
+  BUILTIN_GAME_CATALOG,
+  resolveBuiltinSchemeId,
+  type ButtonMaskKey,
+  type SchemeBaseMode,
+} from '@snapbox/protocol';
 import type { StickMode } from './layouts.js';
 
 export type LayoutEngineKind = 'classic' | 'mobile_hud';
+
+export type CameraControlMode = 'off' | 'swipe' | 'right_stick';
+
+export type SlotCornerStyle =
+  | 'br_primary'
+  | 'bl_wing'
+  | 'tr_wing'
+  | 'tl_aux'
+  | 'pill'
+  | 'circle';
+
+export type SlotLatchMode = 'none' | 'toggle' | 'tap_lock';
 
 export type XboxInputTarget =
   | { kind: 'button'; button: ButtonMaskKey }
@@ -24,8 +42,22 @@ export interface CustomButtonSlot {
   binding: XboxInputTarget;
   label?: string;
   accent?: SlotAccentStyle;
+  /** @deprecated Prefer latchMode */
   toggle?: boolean;
+  latchMode?: SlotLatchMode;
   dragCamera?: boolean;
+  widthPct?: number;
+  heightPct?: number;
+  cornerStyle?: SlotCornerStyle;
+  stowed?: boolean;
+}
+
+export interface CameraZoneConfig {
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+  rightStickMode: 'floating' | 'fixed';
 }
 
 export interface SwipeCameraConfig {
@@ -49,6 +81,7 @@ export interface LeftStickConfig {
   travel: number;
   scale: number;
   outerRimSprintL3: boolean;
+  sprintTarget?: XboxInputTarget;
 }
 
 export interface MobileHudProfile {
@@ -57,6 +90,9 @@ export interface MobileHudProfile {
   description: string;
   isBuiltin: boolean;
   baseBuiltinId?: string;
+  mode: SchemeBaseMode;
+  cameraMode: CameraControlMode;
+  cameraZone: CameraZoneConfig;
   labelMode: SlotLabelMode;
   leftStick: LeftStickConfig;
   swipeCamera: SwipeCameraConfig;
@@ -67,6 +103,18 @@ export interface MobileHudProfile {
 export interface ShareProfileEnvelope {
   snapboxProfileVersion: 1;
   profile: MobileHudProfile;
+}
+
+export interface SlotHitRect {
+  id: string;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  isCircle: boolean;
+  cx: number;
+  cy: number;
+  r: number;
 }
 
 export const VALID_BUTTON_KEYS: readonly ButtonMaskKey[] = [
@@ -93,14 +141,24 @@ export const QUICK_PARTY_LABELS: readonly string[] = [
   '跳跃',
   '冲刺',
   '抓取',
+  '双手抓',
   '互动',
-  '攻击',
-  '技能',
-  '扔出',
+  '切菜',
+  '投掷',
+  '出拳',
+  '头槌',
   '瞄准',
+  '技能',
   '蹲下',
-  '举起',
 ] as const;
+
+export const DEFAULT_CAMERA_ZONE_CONFIG: CameraZoneConfig = {
+  leftPct: 48,
+  topPct: 18.5,
+  widthPct: 50,
+  heightPct: 31.5,
+  rightStickMode: 'floating',
+};
 
 export const DEFAULT_SWIPE_CAMERA_CONFIG: SwipeCameraConfig = {
   enabled: true,
@@ -109,7 +167,7 @@ export const DEFAULT_SWIPE_CAMERA_CONFIG: SwipeCameraConfig = {
   gameDeadzoneComp: 0.14,
   invertY: false,
   stopDecayMs: 22,
-  edgeHoldTurn: true,
+  edgeHoldTurn: false,
   edgeTurnSpeed: 0.45,
   showSwipeHalo: true,
 };
@@ -117,119 +175,74 @@ export const DEFAULT_SWIPE_CAMERA_CONFIG: SwipeCameraConfig = {
 export const DEFAULT_LEFT_STICK_CONFIG: LeftStickConfig = {
   mode: 'floating',
   floatingFollow: false,
-  zoneWidthPct: 45,
-  anchorX: 18,
-  anchorY: 64,
+  zoneWidthPct: 46,
+  anchorX: 20,
+  anchorY: 66,
   travel: 54,
   scale: 1.0,
   outerRimSprintL3: false,
 };
 
 export const BUILTIN_MOBILE_PROFILE_IDS = [
-  'builtin:mobile_party',
-  'builtin:mobile_coop3d',
-  'builtin:mobile_physics',
-  'builtin:mobile_arpg',
+  'builtin:party_general',
+  'builtin:action_general',
 ] as const;
 
 const RAW_BUILTIN_PROFILES: MobileHudProfile[] = [
   {
-    id: 'builtin:mobile_party',
-    name: '手游派对',
-    description: '大跳跃主键 + 四向卫星键 + 右空白划屏转视角（胡闹厨房/糖豆人/猛兽派对）',
+    id: 'builtin:party_general',
+    name: '横版派对',
+    description: '大面积 ABXY 盲操热区 + 顶部 LT/LB/RB/RT 全露出，关闭右摇杆防误触',
     isBuiltin: true,
-    baseBuiltinId: 'builtin:mobile_party',
-    labelMode: 'dual',
-    leftStick: { ...DEFAULT_LEFT_STICK_CONFIG },
-    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG },
+    baseBuiltinId: 'builtin:party_general',
+    mode: 'party_zone',
+    cameraMode: 'off',
+    cameraZone: { ...DEFAULT_CAMERA_ZONE_CONFIG },
+    labelMode: 'xbox_only',
+    leftStick: { ...DEFAULT_LEFT_STICK_CONFIG, zoneWidthPct: 46 },
+    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG, enabled: false },
     updatedAt: 0,
     slots: [
-      { id: 'jump', x: 86, y: 74, tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, label: '跳跃', accent: 'xbox' },
-      { id: 'dash', x: 72, y: 80, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'B' }, label: '冲刺', accent: 'xbox' },
-      { id: 'interact', x: 73, y: 58, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'X' }, label: '互动', accent: 'xbox' },
-      { id: 'item', x: 83, y: 44, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'Y' }, label: '道具', accent: 'xbox' },
-      { id: 'grab_rt', x: 93, y: 50, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'right' }, label: '抓取', accent: 'neutral' },
-      { id: 'lt_aux', x: 10, y: 24, tier: 'auxiliary', scale: 1.05, visible: true, binding: { kind: 'trigger', side: 'left' }, label: '左手', accent: 'neutral' },
-      { id: 'lb_aux', x: 22, y: 16, tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'LB' as ButtonMaskKey }, label: '辅助', accent: 'neutral' },
-      { id: 'back', x: 44, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'BACK' }, label: '视角', accent: 'neutral' },
-      { id: 'start', x: 56, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'START' }, label: '菜单', accent: 'neutral' },
+      { id: 'lt', x: 11.5, y: 10.5, widthPct: 14, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'left' }, accent: 'neutral' },
+      { id: 'lb', x: 27.5, y: 10.5, widthPct: 14, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'LEFT_SHOULDER' }, accent: 'neutral' },
+      { id: 'back', x: 43, y: 10.5, widthPct: 10, heightPct: 11, cornerStyle: 'pill', tier: 'mini', scale: 1.0, visible: true, binding: { kind: 'button', button: 'BACK' }, accent: 'neutral' },
+      { id: 'start', x: 55.5, y: 10.5, widthPct: 10, heightPct: 11, cornerStyle: 'pill', tier: 'mini', scale: 1.0, visible: true, binding: { kind: 'button', button: 'START' }, accent: 'neutral' },
+      { id: 'rb', x: 71.5, y: 10.5, widthPct: 14, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'RIGHT_SHOULDER' }, accent: 'neutral' },
+      { id: 'rt', x: 88.5, y: 10.5, widthPct: 16, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'right' }, accent: 'neutral' },
+      { id: 'primary_a', x: 84, y: 77, widthPct: 26, heightPct: 36, cornerStyle: 'br_primary', tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, accent: 'xbox' },
+      { id: 'wing_x', x: 59, y: 77, widthPct: 20.5, heightPct: 36, cornerStyle: 'bl_wing', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'X' }, accent: 'xbox' },
+      { id: 'wing_b', x: 84, y: 40.5, widthPct: 26, heightPct: 31, cornerStyle: 'tr_wing', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'B' }, accent: 'xbox' },
+      { id: 'aux_y', x: 59, y: 40.5, widthPct: 20.5, heightPct: 31, cornerStyle: 'tl_aux', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'Y' }, accent: 'xbox' },
     ],
   },
   {
-    id: 'builtin:mobile_coop3d',
-    name: '双人 3D 合作',
-    description: '技能 RT 支持按住拖动同步转视角（双人成行/双影奇境）',
+    id: 'builtin:action_general',
+    name: '3D 射击动作',
+    description: '独立视角区/右摇杆 + 按住 RT/LT 同步拖准星 + LB/RB/L3 全露出',
     isBuiltin: true,
-    baseBuiltinId: 'builtin:mobile_coop3d',
-    labelMode: 'dual',
-    leftStick: { ...DEFAULT_LEFT_STICK_CONFIG },
-    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG },
+    baseBuiltinId: 'builtin:action_general',
+    mode: 'action_zone',
+    cameraMode: 'swipe',
+    cameraZone: { ...DEFAULT_CAMERA_ZONE_CONFIG },
+    labelMode: 'xbox_only',
+    leftStick: { ...DEFAULT_LEFT_STICK_CONFIG, zoneWidthPct: 45, outerRimSprintL3: false },
+    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG, enabled: true },
     updatedAt: 0,
     slots: [
-      { id: 'jump', x: 86, y: 74, tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, label: '跳跃', accent: 'xbox' },
-      { id: 'dash', x: 72, y: 80, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'X' }, label: '冲刺', accent: 'xbox' },
-      { id: 'interact', x: 73, y: 58, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'B' }, label: '互动', accent: 'xbox' },
-      { id: 'skill_rt', x: 84, y: 44, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'right' }, label: '技能', accent: 'neutral', dragCamera: true },
-      { id: 'special', x: 93, y: 52, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'Y' }, label: '特殊', accent: 'xbox' },
-      { id: 'lt_aim', x: 11, y: 26, tier: 'auxiliary', scale: 1.05, visible: true, binding: { kind: 'trigger', side: 'left' }, label: '瞄准', accent: 'neutral' },
-      { id: 'lb_aux', x: 23, y: 17, tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'LEFT_SHOULDER' }, label: '副技', accent: 'neutral' },
-      { id: 'rb_aux', x: 92, y: 26, tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'RIGHT_SHOULDER' }, label: '右辅', accent: 'neutral' },
-      { id: 'back', x: 44, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'BACK' }, label: '视角', accent: 'neutral' },
-      { id: 'start', x: 56, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'START' }, label: '菜单', accent: 'neutral' },
-    ],
-  },
-  {
-    id: 'builtin:mobile_physics',
-    name: '物理搞笑 / 抓握',
-    description: '双手 LT/RT 抓握顺手，可按需开启锁定模式（人类一败涂地/猛兽派对）',
-    isBuiltin: true,
-    baseBuiltinId: 'builtin:mobile_physics',
-    labelMode: 'dual',
-    leftStick: { ...DEFAULT_LEFT_STICK_CONFIG },
-    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG },
-    updatedAt: 0,
-    slots: [
-      { id: 'grab_l', x: 12, y: 28, tier: 'secondary', scale: 1.1, visible: true, binding: { kind: 'trigger', side: 'left' }, label: '左抓', accent: 'neutral', toggle: false },
-      { id: 'jump', x: 86, y: 74, tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, label: '跳跃', accent: 'xbox' },
-      { id: 'grab_r', x: 73, y: 60, tier: 'secondary', scale: 1.05, visible: true, binding: { kind: 'trigger', side: 'right' }, label: '右抓', accent: 'neutral', toggle: false },
-      { id: 'punch', x: 72, y: 82, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'X' }, label: '出拳', accent: 'xbox' },
-      { id: 'headbutt', x: 84, y: 46, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'B' }, label: '头槌', accent: 'xbox' },
-      { id: 'lift', x: 93, y: 52, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'Y' }, label: '举起', accent: 'xbox' },
-      { id: 'back', x: 44, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'BACK' }, label: '复位', accent: 'neutral' },
-      { id: 'start', x: 56, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'START' }, label: '菜单', accent: 'neutral' },
-    ],
-  },
-  {
-    id: 'builtin:mobile_arpg',
-    name: '动作探索',
-    description: '扇形技能盘 + 右上紧凑方向键列 + LT 拖动瞄准（原神/鸣潮/黑神话）',
-    isBuiltin: true,
-    baseBuiltinId: 'builtin:mobile_arpg',
-    labelMode: 'dual',
-    leftStick: { ...DEFAULT_LEFT_STICK_CONFIG },
-    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG },
-    updatedAt: 0,
-    slots: [
-      { id: 'attack', x: 86, y: 74, tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'X' }, label: '普攻', accent: 'xbox' },
-      { id: 'dodge', x: 72, y: 80, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'B' }, label: '闪避', accent: 'xbox' },
-      { id: 'jump', x: 73, y: 58, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, label: '跳跃', accent: 'xbox' },
-      { id: 'skill', x: 83, y: 44, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'right' }, label: '战技', accent: 'neutral' },
-      { id: 'burst', x: 93, y: 50, tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'Y' }, label: '大招', accent: 'xbox' },
-      { id: 'dpad_up', x: 94, y: 14, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'DPAD_UP' }, label: '上', accent: 'neutral' },
-      { id: 'dpad_right', x: 94, y: 23, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'DPAD_RIGHT' }, label: '右', accent: 'neutral' },
-      { id: 'dpad_down', x: 94, y: 32, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'DPAD_DOWN' }, label: '下', accent: 'neutral' },
-      { id: 'dpad_left', x: 86, y: 23, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'DPAD_LEFT' }, label: '左', accent: 'neutral' },
-      { id: 'lt_aim', x: 10, y: 22, tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'left' }, label: '瞄准', accent: 'neutral', dragCamera: true },
-      { id: 'lb_aux', x: 22, y: 14, tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'LEFT_SHOULDER' }, label: '锁敌', accent: 'neutral' },
-      { id: 'rb_aux', x: 74, y: 34, tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'RIGHT_SHOULDER' }, label: '重击', accent: 'neutral' },
-      { id: 'back', x: 44, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'BACK' }, label: '地图', accent: 'neutral' },
-      { id: 'start', x: 56, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'START' }, label: '菜单', accent: 'neutral' },
+      { id: 'pill_lt', x: 12, y: 10.5, widthPct: 15, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'left' }, accent: 'neutral', dragCamera: true },
+      { id: 'pill_lb', x: 28.5, y: 10.5, widthPct: 14, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'LEFT_SHOULDER' }, accent: 'neutral' },
+      { id: 'pill_l3', x: 43, y: 10.5, widthPct: 11, heightPct: 11, cornerStyle: 'pill', tier: 'mini', scale: 1.0, visible: true, binding: { kind: 'button', button: 'LEFT_THUMB' }, accent: 'neutral' },
+      { id: 'back', x: 55.5, y: 10.5, widthPct: 10, heightPct: 11, cornerStyle: 'pill', tier: 'mini', scale: 1.0, visible: true, binding: { kind: 'button', button: 'BACK' }, accent: 'neutral' },
+      { id: 'start', x: 67.5, y: 10.5, widthPct: 10, heightPct: 11, cornerStyle: 'pill', tier: 'mini', scale: 1.0, visible: true, binding: { kind: 'button', button: 'START' }, accent: 'neutral' },
+      { id: 'pill_rb', x: 85.5, y: 10.5, widthPct: 22, heightPct: 11, cornerStyle: 'pill', tier: 'auxiliary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'RIGHT_SHOULDER' }, accent: 'neutral' },
+      { id: 'aux_y', x: 55.5, y: 59.5, widthPct: 14, heightPct: 14, cornerStyle: 'tl_aux', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'Y' }, accent: 'xbox' },
+      { id: 'wing_b', x: 71.5, y: 59.5, widthPct: 14, heightPct: 14, cornerStyle: 'pill', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'B' }, accent: 'xbox' },
+      { id: 'trigger_rt', x: 88.5, y: 59.5, widthPct: 16, heightPct: 14, cornerStyle: 'tr_wing', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'trigger', side: 'right' }, accent: 'player', dragCamera: true },
+      { id: 'wing_x', x: 59.5, y: 82.5, widthPct: 22, heightPct: 26, cornerStyle: 'bl_wing', tier: 'secondary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'X' }, accent: 'xbox' },
+      { id: 'primary_a', x: 84.5, y: 82.5, widthPct: 24, heightPct: 26, cornerStyle: 'br_primary', tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, accent: 'xbox' },
     ],
   },
 ];
-
-// Fix accidental 'LB' literal in party template above cleanly using LEFT_SHOULDER.
-RAW_BUILTIN_PROFILES[0].slots[6].binding = { kind: 'button', button: 'LEFT_SHOULDER' };
 
 export const BUILTIN_MOBILE_PROFILES: readonly MobileHudProfile[] = RAW_BUILTIN_PROFILES;
 
@@ -248,28 +261,46 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export function getEffectiveSlotLatchMode(slot: CustomButtonSlot): SlotLatchMode {
+  if (slot.latchMode === 'toggle' || slot.latchMode === 'tap_lock' || slot.latchMode === 'none') {
+    return slot.latchMode;
+  }
+  return slot.toggle ? 'toggle' : 'none';
+}
+
+export function cloneXboxTarget(target: XboxInputTarget): XboxInputTarget {
+  if (target.kind === 'combo') {
+    return {
+      kind: 'combo',
+      buttons: [...target.buttons],
+      ...(target.triggers ? { triggers: [...target.triggers] } : {}),
+    };
+  }
+  return { ...target };
+}
+
 export function cloneMobileProfile(profile: MobileHudProfile): MobileHudProfile {
   return {
     ...profile,
-    leftStick: { ...profile.leftStick },
+    cameraZone: { ...profile.cameraZone },
+    leftStick: {
+      ...profile.leftStick,
+      ...(profile.leftStick.sprintTarget
+        ? { sprintTarget: cloneXboxTarget(profile.leftStick.sprintTarget) }
+        : {}),
+    },
     swipeCamera: { ...profile.swipeCamera },
     slots: profile.slots.map((s) => ({
       ...s,
-      binding:
-        s.binding.kind === 'combo'
-          ? {
-              kind: 'combo',
-              buttons: [...s.binding.buttons],
-              ...(s.binding.triggers ? { triggers: [...s.binding.triggers] } : {}),
-            }
-          : { ...s.binding },
+      binding: cloneXboxTarget(s.binding),
     })),
   };
 }
 
 export function getBuiltinMobileProfile(id: string): MobileHudProfile {
+  const resolved = resolveBuiltinSchemeId(id) ?? id;
   const found =
-    BUILTIN_MOBILE_PROFILES.find((p) => p.id === id) ?? BUILTIN_MOBILE_PROFILES[0];
+    BUILTIN_MOBILE_PROFILES.find((p) => p.id === resolved) ?? BUILTIN_MOBILE_PROFILES[0];
   return cloneMobileProfile(found);
 }
 
@@ -279,7 +310,27 @@ export function getEffectiveMobileProfile(
 ): MobileHudProfile {
   const override = customProfiles[profileId];
   if (override) return cloneMobileProfile(override);
-  return getBuiltinMobileProfile(profileId);
+  const resolved = resolveBuiltinSchemeId(profileId);
+  if (resolved && customProfiles[resolved]) {
+    return cloneMobileProfile(customProfiles[resolved]);
+  }
+  return getBuiltinMobileProfile(resolved ?? profileId);
+}
+
+export function getSchemeDisplayName(
+  schemeId: string,
+  customProfiles: Record<string, MobileHudProfile>,
+): string {
+  const custom = customProfiles[schemeId];
+  if (custom) return custom.name;
+  const entry = BUILTIN_GAME_CATALOG.find((g) => g.id === schemeId);
+  if (entry) return entry.name;
+  const resolved = resolveBuiltinSchemeId(schemeId);
+  if (resolved) {
+    const fallback = BUILTIN_GAME_CATALOG.find((g) => g.id === resolved);
+    if (fallback) return fallback.name;
+  }
+  return '横版派对';
 }
 
 export function truncateLabel(raw: string | undefined): string | undefined {
@@ -299,6 +350,29 @@ function isValidLabelMode(value: unknown): value is SlotLabelMode {
 
 function isValidAccent(value: unknown): value is SlotAccentStyle {
   return value === 'xbox' || value === 'player' || value === 'neutral';
+}
+
+function isValidCornerStyle(value: unknown): value is SlotCornerStyle {
+  return (
+    value === 'br_primary' ||
+    value === 'bl_wing' ||
+    value === 'tr_wing' ||
+    value === 'tl_aux' ||
+    value === 'pill' ||
+    value === 'circle'
+  );
+}
+
+function isValidLatchMode(value: unknown): value is SlotLatchMode {
+  return value === 'none' || value === 'toggle' || value === 'tap_lock';
+}
+
+function isValidCameraMode(value: unknown): value is CameraControlMode {
+  return value === 'off' || value === 'swipe' || value === 'right_stick';
+}
+
+function isValidSchemeMode(value: unknown): value is SchemeBaseMode {
+  return value === 'party_zone' || value === 'action_zone' || value === 'classic_xbox';
 }
 
 export function sanitizeXboxInputTarget(raw: unknown): XboxInputTarget | null {
@@ -343,6 +417,28 @@ export function sanitizeXboxInputTarget(raw: unknown): XboxInputTarget | null {
   return null;
 }
 
+export function sanitizeCameraZoneConfig(
+  raw: unknown,
+  fallback: CameraZoneConfig = DEFAULT_CAMERA_ZONE_CONFIG,
+): CameraZoneConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...fallback };
+  const obj = raw as Record<string, unknown>;
+  const leftPct = round1(clampNum(obj.leftPct as number, 35, 80, fallback.leftPct));
+  const topPct = round1(clampNum(obj.topPct as number, 2, 60, fallback.topPct));
+  const widthPct = round1(clampNum(obj.widthPct as number, 18, 62, fallback.widthPct));
+  const heightPct = round1(clampNum(obj.heightPct as number, 18, 86, fallback.heightPct));
+  return {
+    leftPct,
+    topPct,
+    widthPct: Math.min(widthPct, round1(99 - leftPct)),
+    heightPct: Math.min(heightPct, round1(98 - topPct)),
+    rightStickMode:
+      obj.rightStickMode === 'fixed' || obj.rightStickMode === 'floating'
+        ? obj.rightStickMode
+        : fallback.rightStickMode,
+  };
+}
+
 export function sanitizeSwipeCameraConfig(
   raw: unknown,
   fallback: SwipeCameraConfig = DEFAULT_SWIPE_CAMERA_CONFIG,
@@ -375,6 +471,7 @@ export function sanitizeLeftStickConfig(
 ): LeftStickConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...fallback };
   const obj = raw as Record<string, unknown>;
+  const sprintTarget = sanitizeXboxInputTarget(obj.sprintTarget);
   return {
     mode: obj.mode === 'fixed' || obj.mode === 'floating' ? obj.mode : fallback.mode,
     floatingFollow:
@@ -388,6 +485,7 @@ export function sanitizeLeftStickConfig(
       typeof obj.outerRimSprintL3 === 'boolean'
         ? obj.outerRimSprintL3
         : fallback.outerRimSprintL3,
+    ...(sprintTarget ? { sprintTarget } : {}),
   };
 }
 
@@ -400,7 +498,7 @@ export function sanitizeMobileProfile(
   if (typeof obj.id !== 'string' || !obj.id.trim()) return null;
   if (!Array.isArray(obj.slots) || obj.slots.length === 0) return null;
 
-  const base = fallback ?? getBuiltinMobileProfile('builtin:mobile_party');
+  const base = fallback ?? getBuiltinMobileProfile('builtin:party_general');
   const slots: CustomButtonSlot[] = [];
   const usedIds = new Set<string>();
 
@@ -421,6 +519,20 @@ export function sanitizeMobileProfile(
     usedIds.add(id);
 
     const label = truncateLabel(typeof s.label === 'string' ? s.label : undefined);
+    const widthPct =
+      typeof s.widthPct === 'number' && Number.isFinite(s.widthPct)
+        ? round1(clampNum(s.widthPct, 6, 48, 16))
+        : undefined;
+    const heightPct =
+      typeof s.heightPct === 'number' && Number.isFinite(s.heightPct)
+        ? round1(clampNum(s.heightPct, 6, 60, 14))
+        : undefined;
+    const latchMode: SlotLatchMode | undefined = isValidLatchMode(s.latchMode)
+      ? s.latchMode
+      : s.toggle === true
+        ? 'toggle'
+        : undefined;
+
     slots.push({
       id,
       x: round1(clampNum(s.x as number, 5, 95, 50)),
@@ -432,11 +544,27 @@ export function sanitizeMobileProfile(
       ...(label ? { label } : {}),
       accent: isValidAccent(s.accent) ? s.accent : 'xbox',
       ...(typeof s.toggle === 'boolean' ? { toggle: s.toggle } : {}),
+      ...(latchMode ? { latchMode } : {}),
       ...(typeof s.dragCamera === 'boolean' ? { dragCamera: s.dragCamera } : {}),
+      ...(widthPct !== undefined && heightPct !== undefined ? { widthPct, heightPct } : {}),
+      ...(isValidCornerStyle(s.cornerStyle) ? { cornerStyle: s.cornerStyle } : {}),
+      ...(typeof s.stowed === 'boolean' ? { stowed: s.stowed } : {}),
     });
   }
 
   if (slots.length === 0) return null;
+
+  const swipeCamera = sanitizeSwipeCameraConfig(obj.swipeCamera, base.swipeCamera);
+  const cameraMode: CameraControlMode = isValidCameraMode(obj.cameraMode)
+    ? obj.cameraMode
+    : swipeCamera.enabled
+      ? 'swipe'
+      : 'off';
+  const mode: SchemeBaseMode = isValidSchemeMode(obj.mode)
+    ? obj.mode
+    : cameraMode === 'off'
+      ? 'party_zone'
+      : 'action_zone';
 
   const name =
     typeof obj.name === 'string' && obj.name.trim()
@@ -455,11 +583,17 @@ export function sanitizeMobileProfile(
     ...(typeof obj.baseBuiltinId === 'string' && obj.baseBuiltinId.trim()
       ? { baseBuiltinId: obj.baseBuiltinId.trim() }
       : {}),
+    mode,
+    cameraMode,
+    cameraZone: sanitizeCameraZoneConfig(obj.cameraZone, base.cameraZone),
     labelMode: isValidLabelMode(obj.labelMode) ? obj.labelMode : base.labelMode,
     leftStick: sanitizeLeftStickConfig(obj.leftStick, base.leftStick),
-    swipeCamera: sanitizeSwipeCameraConfig(obj.swipeCamera, base.swipeCamera),
+    swipeCamera,
     slots,
-    updatedAt: typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) ? obj.updatedAt : Date.now(),
+    updatedAt:
+      typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt)
+        ? obj.updatedAt
+        : Date.now(),
   };
 }
 
@@ -546,6 +680,96 @@ export function targetToBitmask(target: XboxInputTarget): { buttons: number; lt:
   return { buttons, lt, rt };
 }
 
+export function tierCircleDiameter(tier: SlotVisualTier): number {
+  switch (tier) {
+    case 'primary':
+      return 82;
+    case 'secondary':
+      return 58;
+    case 'auxiliary':
+      return 48;
+    case 'mini':
+      return 38;
+  }
+}
+
+export function computeSlotHitRect(
+  slot: CustomButtonSlot,
+  vpWidth: number,
+  vpHeight: number,
+  globalButtonScale = 1,
+): SlotHitRect {
+  const cx = (slot.x / 100) * vpWidth;
+  const cy = (slot.y / 100) * vpHeight;
+  const isZone = slot.widthPct !== undefined && slot.heightPct !== undefined;
+
+  if (isZone) {
+    // Tiled blind zones cap global scale expansion at 1.02 so gutters never collapse.
+    const zoneScale = Math.min(globalButtonScale, 1.02) * slot.scale;
+    const w = (slot.widthPct! / 100) * vpWidth * zoneScale;
+    const h = (slot.heightPct! / 100) * vpHeight * zoneScale;
+    return {
+      id: slot.id,
+      left: cx - w / 2,
+      top: cy - h / 2,
+      right: cx + w / 2,
+      bottom: cy + h / 2,
+      isCircle: false,
+      cx,
+      cy,
+      r: Math.min(w, h) / 2,
+    };
+  }
+
+  const vpScale = vpHeight <= 360 ? 0.86 : 1;
+  const hitPad = slot.tier === 'mini' ? 6 : 7;
+  const diameter = tierCircleDiameter(slot.tier) * slot.scale * globalButtonScale * vpScale + hitPad * 2;
+  const r = diameter / 2;
+  return {
+    id: slot.id,
+    left: cx - r,
+    top: cy - r,
+    right: cx + r,
+    bottom: cy + r,
+    isCircle: true,
+    cx,
+    cy,
+    r,
+  };
+}
+
+export function detectLayoutOverlaps(
+  slots: readonly CustomButtonSlot[],
+  vpWidth: number,
+  vpHeight: number,
+  globalButtonScale = 1,
+): Array<[string, string]> {
+  const active = slots
+    .filter((s) => s.visible && !s.stowed)
+    .map((s) => computeSlotHitRect(s, vpWidth, vpHeight, globalButtonScale));
+
+  const overlaps: Array<[string, string]> = [];
+  for (let i = 0; i < active.length; i += 1) {
+    for (let j = i + 1; j < active.length; j += 1) {
+      const a = active[i];
+      const b = active[j];
+      if (a.isCircle && b.isCircle) {
+        const dist = Math.hypot(a.cx - b.cx, a.cy - b.cy);
+        if (dist < a.r + b.r - 2) {
+          overlaps.push([a.id, b.id]);
+        }
+      } else {
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 2 && overlapY > 2) {
+          overlaps.push([a.id, b.id]);
+        }
+      }
+    }
+  }
+  return overlaps;
+}
+
 export function generateSlotId(existing: readonly CustomButtonSlot[]): string {
   const used = new Set(existing.map((s) => s.id));
   for (let i = 0; i < 64; i += 1) {
@@ -559,24 +783,24 @@ export function findSmartSlotPosition(
   existingSlots: readonly CustomButtonSlot[],
   zoneWidthPct: number,
 ): { x: number; y: number } {
-  const minX = Math.max(50, zoneWidthPct + 6);
+  const minX = Math.max(48, zoneWidthPct + 6);
   const candidates: Array<{ x: number; y: number }> = [
-    { x: 64, y: 42 },
-    { x: 64, y: 66 },
-    { x: 75, y: 34 },
-    { x: 60, y: 24 },
-    { x: 86, y: 28 },
-    { x: 60, y: 84 },
-    { x: 78, y: 88 },
-    { x: 92, y: 32 },
+    { x: 54, y: 26 },
+    { x: 70, y: 26 },
+    { x: 86, y: 26 },
+    { x: 56, y: 42 },
+    { x: 74, y: 42 },
+    { x: 88, y: 42 },
+    { x: 54, y: 66 },
+    { x: 64, y: 84 },
   ];
-  let best = { x: Math.max(minX, 64), y: 48 };
+  let best = { x: Math.max(minX, 60), y: 28 };
   let bestMinDist = -1;
 
   for (const c of candidates) {
-    const cx = Math.max(minX, Math.min(93, c.x));
+    const cx = Math.max(minX, Math.min(92, c.x));
     const minDist = existingSlots.reduce((acc, s) => {
-      if (!s.visible) return acc;
+      if (!s.visible || s.stowed) return acc;
       return Math.min(acc, Math.hypot(s.x - cx, s.y - c.y));
     }, Infinity);
     if (minDist > bestMinDist) {
@@ -622,20 +846,62 @@ export function pickUnusedBinding(existingSlots: readonly CustomButtonSlot[]): X
   return { kind: 'button', button: 'A' };
 }
 
-export function createBlankMobileProfile(name = '我的自定义布局'): MobileHudProfile {
+export function createBlankMobileProfile(name = '我的自定义方案'): MobileHudProfile {
   return {
     id: `user:${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-    name: Array.from(name.trim() || '自定义布局').slice(0, 20).join(''),
-    description: '从零创建的个性化手游布局',
+    name: Array.from(name.trim() || '自定义方案').slice(0, 20).join(''),
+    description: '从极简盲操热区创建的个性化方案',
     isBuiltin: false,
-    labelMode: 'dual',
+    mode: 'party_zone',
+    cameraMode: 'off',
+    cameraZone: { ...DEFAULT_CAMERA_ZONE_CONFIG },
+    labelMode: 'xbox_only',
     leftStick: { ...DEFAULT_LEFT_STICK_CONFIG },
-    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG },
+    swipeCamera: { ...DEFAULT_SWIPE_CAMERA_CONFIG, enabled: false },
     updatedAt: Date.now(),
     slots: [
-      { id: 'jump', x: 86, y: 74, tier: 'primary', scale: 1.0, visible: true, binding: { kind: 'button', button: 'A' }, label: '主按键', accent: 'xbox' },
-      { id: 'back', x: 44, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'BACK' }, label: '视角', accent: 'neutral' },
-      { id: 'start', x: 56, y: 11, tier: 'mini', scale: 0.95, visible: true, binding: { kind: 'button', button: 'START' }, label: '菜单', accent: 'neutral' },
+      {
+        id: 'primary_a',
+        x: 84,
+        y: 77,
+        widthPct: 26,
+        heightPct: 36,
+        cornerStyle: 'br_primary',
+        tier: 'primary',
+        scale: 1.0,
+        visible: true,
+        binding: { kind: 'button', button: 'A' },
+        label: '主键',
+        accent: 'xbox',
+      },
+      {
+        id: 'back',
+        x: 42,
+        y: 10,
+        widthPct: 11,
+        heightPct: 11,
+        cornerStyle: 'pill',
+        tier: 'mini',
+        scale: 1.0,
+        visible: true,
+        binding: { kind: 'button', button: 'BACK' },
+        label: '视角',
+        accent: 'neutral',
+      },
+      {
+        id: 'start',
+        x: 55.5,
+        y: 10,
+        widthPct: 11,
+        heightPct: 11,
+        cornerStyle: 'pill',
+        tier: 'mini',
+        scale: 1.0,
+        visible: true,
+        binding: { kind: 'button', button: 'START' },
+        label: '菜单',
+        accent: 'neutral',
+      },
     ],
   };
 }

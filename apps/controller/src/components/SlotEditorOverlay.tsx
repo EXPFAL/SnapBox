@@ -1,17 +1,21 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import type { ButtonMaskKey } from '@snapbox/protocol';
 import {
   QUICK_PARTY_LABELS,
+  detectLayoutOverlaps,
   findSmartSlotPosition,
   formatBindingShortLabel,
   generateSlotId,
   getBindingXboxColor,
+  getEffectiveSlotLatchMode,
   pickUnusedBinding,
   singleButtonLabel,
   truncateLabel,
   type CustomButtonSlot,
   type MobileHudProfile,
   type SlotAccentStyle,
+  type SlotCornerStyle,
+  type SlotLatchMode,
   type SlotVisualTier,
   type XboxInputTarget,
 } from '../mobileLayouts';
@@ -20,15 +24,23 @@ import { TouchSafeSlider } from './TouchSafeSlider';
 interface SlotEditorOverlayProps {
   canvasRef: RefObject<HTMLDivElement | null>;
   profile: MobileHudProfile;
-  allProfiles: MobileHudProfile[];
   themeColor: string;
-  onUpdateProfile: (next: MobileHudProfile) => void;
-  onOpenProfileManager: () => void;
-  onResetBuiltinProfile: () => void;
-  onDone: () => void;
+  buttonScale: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  onDraftChange: (next: MobileHudProfile, commitHistory: boolean) => void;
+  onPushHistory: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onEnterTrial: () => void;
+  onResetDefault: () => void;
+  onCancel: () => void;
+  onSave: () => void;
 }
 
-const XBOX_KEY_ROWS: Array<Array<{ kind: 'button'; key: ButtonMaskKey } | { kind: 'trigger'; side: 'left' | 'right' }>> = [
+const XBOX_KEY_ROWS: Array<
+  Array<{ kind: 'button'; key: ButtonMaskKey } | { kind: 'trigger'; side: 'left' | 'right' }>
+> = [
   [
     { kind: 'button', key: 'A' },
     { kind: 'button', key: 'B' },
@@ -58,7 +70,7 @@ const XBOX_KEY_ROWS: Array<Array<{ kind: 'button'; key: ButtonMaskKey } | { kind
 
 const TIER_OPTIONS: Array<{ id: SlotVisualTier; label: string }> = [
   { id: 'primary', label: '大主键' },
-  { id: 'secondary', label: '卫星键' },
+  { id: 'secondary', label: '副键' },
   { id: 'auxiliary', label: '辅助键' },
   { id: 'mini', label: '迷你' },
 ];
@@ -67,6 +79,20 @@ const ACCENT_OPTIONS: Array<{ id: SlotAccentStyle; label: string }> = [
   { id: 'xbox', label: 'Xbox色' },
   { id: 'player', label: '玩家色' },
   { id: 'neutral', label: '中性' },
+];
+
+const LATCH_OPTIONS: Array<{ id: SlotLatchMode; label: string }> = [
+  { id: 'none', label: '普通按住' },
+  { id: 'tap_lock', label: '轻点锁住' },
+  { id: 'toggle', label: '切换锁定' },
+];
+
+const SHAPE_OPTIONS: Array<{ id: SlotCornerStyle; label: string }> = [
+  { id: 'br_primary', label: '右下主区' },
+  { id: 'bl_wing', label: '左翼热区' },
+  { id: 'tr_wing', label: '上翼热区' },
+  { id: 'pill', label: '胶囊' },
+  { id: 'circle', label: '圆形' },
 ];
 
 function isTargetSelected(
@@ -87,10 +113,17 @@ export function SlotEditorOverlay({
   canvasRef,
   profile,
   themeColor,
-  onUpdateProfile,
-  onOpenProfileManager,
-  onResetBuiltinProfile,
-  onDone,
+  buttonScale,
+  canUndo,
+  canRedo,
+  onDraftChange,
+  onPushHistory,
+  onUndo,
+  onRedo,
+  onEnterTrial,
+  onResetDefault,
+  onCancel,
+  onSave,
 }: SlotEditorOverlayProps) {
   const [selectedId, setSelectedId] = useState<string>(profile.slots[0]?.id ?? '');
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -101,24 +134,47 @@ export function SlotEditorOverlay({
 
   const dragRef = useRef<{
     pointerId: number;
-    kind: 'slot' | 'anchor' | 'divider';
+    kind: 'slot' | 'resize' | 'anchor' | 'divider';
     slotId?: string;
     startClientX: number;
     startClientY: number;
     startX: number;
     startY: number;
+    startScale?: number;
+    startWidthPct?: number;
+    startHeightPct?: number;
   } | null>(null);
 
   const selectedSlot = profile.slots.find((s) => s.id === selectedId) ?? profile.slots[0];
   const hiddenSlots = profile.slots.filter((s) => !s.visible);
-  const dockAtTop = selectedSlot ? selectedSlot.y >= 50 : false;
+  const dockAtTop = selectedSlot ? selectedSlot.y >= 56 : false;
 
-  const updateSlot = (slotId: string, patch: Partial<CustomButtonSlot>) => {
-    onUpdateProfile({
-      ...profile,
-      updatedAt: Date.now(),
-      slots: profile.slots.map((s) => (s.id === slotId ? { ...s, ...patch } : s)),
-    });
+  const canvasRect = canvasRef.current?.getBoundingClientRect();
+  const vpW = canvasRect?.width && canvasRect.width > 100 ? canvasRect.width : 844;
+  const vpH = canvasRect?.height && canvasRect.height > 100 ? canvasRect.height : 332;
+
+  const overlapPairs = useMemo(
+    () => detectLayoutOverlaps(profile.slots, vpW, vpH, buttonScale),
+    [profile.slots, vpW, vpH, buttonScale],
+  );
+  const overlappingIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const [a, b] of overlapPairs) {
+      set.add(a);
+      set.add(b);
+    }
+    return set;
+  }, [overlapPairs]);
+
+  const updateSlot = (slotId: string, patch: Partial<CustomButtonSlot>, commitHistory = true) => {
+    onDraftChange(
+      {
+        ...profile,
+        updatedAt: Date.now(),
+        slots: profile.slots.map((s) => (s.id === slotId ? { ...s, ...patch } : s)),
+      },
+      commitHistory,
+    );
   };
 
   const applySnap = (x: number, y: number, excludeId?: string) => {
@@ -132,9 +188,14 @@ export function SlotEditorOverlay({
       ny = Math.round(ny / 2) * 2;
     }
 
-    // Align to canvas center or sibling slot centers within 1.5%
-    const xTargets = [50, ...profile.slots.filter((s) => s.visible && s.id !== excludeId).map((s) => s.x)];
-    const yTargets = [50, ...profile.slots.filter((s) => s.visible && s.id !== excludeId).map((s) => s.y)];
+    const xTargets = [
+      50,
+      ...profile.slots.filter((s) => s.visible && !s.stowed && s.id !== excludeId).map((s) => s.x),
+    ];
+    const yTargets = [
+      50,
+      ...profile.slots.filter((s) => s.visible && !s.stowed && s.id !== excludeId).map((s) => s.y),
+    ];
 
     for (const tx of xTargets) {
       if (Math.abs(nx - tx) < 1.5) {
@@ -165,6 +226,7 @@ export function SlotEditorOverlay({
     e.currentTarget.setPointerCapture(e.pointerId);
     setSelectedId(slot.id);
     setComboMode(slot.binding.kind === 'combo');
+    onPushHistory();
     dragRef.current = {
       pointerId: e.pointerId,
       kind: 'slot',
@@ -176,10 +238,31 @@ export function SlotEditorOverlay({
     };
   };
 
+  const startResizeDrag = (slot: CustomButtonSlot) => (e: PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setSelectedId(slot.id);
+    onPushHistory();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      kind: 'resize',
+      slotId: slot.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: slot.x,
+      startY: slot.y,
+      startScale: slot.scale,
+      startWidthPct: slot.widthPct,
+      startHeightPct: slot.heightPct,
+    };
+  };
+
   const startAnchorDrag = (e: PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    onPushHistory();
     dragRef.current = {
       pointerId: e.pointerId,
       kind: 'anchor',
@@ -194,6 +277,7 @@ export function SlotEditorOverlay({
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
+    onPushHistory();
     dragRef.current = {
       pointerId: e.pointerId,
       kind: 'divider',
@@ -204,7 +288,7 @@ export function SlotEditorOverlay({
     };
   };
 
-  const handleDragMove = (e: PointerEvent<HTMLDivElement>) => {
+  const handleDragMove = (e: PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -215,26 +299,42 @@ export function SlotEditorOverlay({
 
     if (drag.kind === 'slot' && drag.slotId) {
       const snapped = applySnap(drag.startX + dxPct, drag.startY + dyPct, drag.slotId);
-      updateSlot(drag.slotId, snapped);
+      updateSlot(drag.slotId, snapped, false);
+    } else if (drag.kind === 'resize' && drag.slotId) {
+      if (drag.startWidthPct !== undefined && drag.startHeightPct !== undefined) {
+        const w = Math.max(8, Math.min(46, Math.round((drag.startWidthPct + dxPct * 1.4) * 10) / 10));
+        const h = Math.max(8, Math.min(54, Math.round((drag.startHeightPct + dyPct * 1.4) * 10) / 10));
+        updateSlot(drag.slotId, { widthPct: w, heightPct: h }, false);
+      } else {
+        const delta = (e.clientX - drag.startClientX + (e.clientY - drag.startClientY)) / 140;
+        const scale = Math.max(0.65, Math.min(1.6, Math.round(((drag.startScale ?? 1) + delta) * 100) / 100));
+        updateSlot(drag.slotId, { scale }, false);
+      }
     } else if (drag.kind === 'anchor') {
       const ax = Math.max(8, Math.min(46, Math.round((drag.startX + dxPct) * 10) / 10));
       const ay = Math.max(20, Math.min(88, Math.round((drag.startY + dyPct) * 10) / 10));
-      onUpdateProfile({
-        ...profile,
-        updatedAt: Date.now(),
-        leftStick: { ...profile.leftStick, anchorX: ax, anchorY: ay },
-      });
+      onDraftChange(
+        {
+          ...profile,
+          updatedAt: Date.now(),
+          leftStick: { ...profile.leftStick, anchorX: ax, anchorY: ay },
+        },
+        false,
+      );
     } else if (drag.kind === 'divider') {
       const width = Math.max(30, Math.min(55, Math.round(drag.startX + dxPct)));
-      onUpdateProfile({
-        ...profile,
-        updatedAt: Date.now(),
-        leftStick: { ...profile.leftStick, zoneWidthPct: width },
-      });
+      onDraftChange(
+        {
+          ...profile,
+          updatedAt: Date.now(),
+          leftStick: { ...profile.leftStick, zoneWidthPct: width },
+        },
+        false,
+      );
     }
   };
 
-  const handleDragUp = (e: PointerEvent<HTMLDivElement>) => {
+  const handleDragUp = (e: PointerEvent<HTMLElement>) => {
     if (dragRef.current?.pointerId === e.pointerId) {
       dragRef.current = null;
       setSnapGuideX(null);
@@ -253,14 +353,18 @@ export function SlotEditorOverlay({
       tier: 'secondary',
       scale: 1.0,
       visible: true,
+      cornerStyle: 'circle',
       binding,
       accent: 'xbox',
     };
-    onUpdateProfile({
-      ...profile,
-      updatedAt: Date.now(),
-      slots: [...profile.slots, newSlot],
-    });
+    onDraftChange(
+      {
+        ...profile,
+        updatedAt: Date.now(),
+        slots: [...profile.slots, newSlot],
+      },
+      true,
+    );
     setSelectedId(newSlot.id);
     setComboMode(false);
     setInspectorOpen(true);
@@ -271,27 +375,59 @@ export function SlotEditorOverlay({
     const copy: CustomButtonSlot = {
       ...selectedSlot,
       id: generateSlotId(profile.slots),
-      x: Math.min(93, selectedSlot.x + 6),
-      y: Math.max(8, selectedSlot.y - 6),
+      x: Math.min(92, selectedSlot.x + 6),
+      y: Math.max(10, selectedSlot.y - 6),
       visible: true,
+      stowed: false,
     };
-    onUpdateProfile({
-      ...profile,
-      updatedAt: Date.now(),
-      slots: [...profile.slots, copy],
-    });
+    onDraftChange(
+      {
+        ...profile,
+        updatedAt: Date.now(),
+        slots: [...profile.slots, copy],
+      },
+      true,
+    );
     setSelectedId(copy.id);
   };
 
   const handleDeleteSlot = () => {
     if (!selectedSlot || profile.slots.length <= 1) return;
     const nextSlots = profile.slots.filter((s) => s.id !== selectedSlot.id);
-    onUpdateProfile({
-      ...profile,
-      updatedAt: Date.now(),
-      slots: nextSlots,
-    });
+    onDraftChange(
+      {
+        ...profile,
+        updatedAt: Date.now(),
+        slots: nextSlots,
+      },
+      true,
+    );
     setSelectedId(nextSlots[0]?.id ?? '');
+    setInspectorOpen(false);
+  };
+
+  const handleSetShape = (shape: SlotCornerStyle) => {
+    if (!selectedSlot) return;
+    if (shape === 'circle') {
+      const next = { ...selectedSlot };
+      delete next.widthPct;
+      delete next.heightPct;
+      next.cornerStyle = 'circle';
+      onDraftChange(
+        {
+          ...profile,
+          updatedAt: Date.now(),
+          slots: profile.slots.map((s) => (s.id === selectedSlot.id ? next : s)),
+        },
+        true,
+      );
+    } else if (shape === 'pill') {
+      updateSlot(selectedSlot.id, { cornerStyle: 'pill', widthPct: 16, heightPct: 11 });
+    } else if (shape === 'br_primary') {
+      updateSlot(selectedSlot.id, { cornerStyle: 'br_primary', widthPct: 24, heightPct: 30 });
+    } else {
+      updateSlot(selectedSlot.id, { cornerStyle: shape, widthPct: 22, heightPct: 22 });
+    }
   };
 
   const handleBindKey = (
@@ -308,7 +444,6 @@ export function SlotEditorOverlay({
       return;
     }
 
-    // Combo mode: toggle button/trigger membership up to 4 buttons.
     const prev = selectedSlot.binding;
     let buttons: ButtonMaskKey[] =
       prev.kind === 'button'
@@ -325,17 +460,13 @@ export function SlotEditorOverlay({
 
     if (item.kind === 'button') {
       if (buttons.includes(item.key)) {
-        if (buttons.length + triggers.length > 1) {
-          buttons = buttons.filter((b) => b !== item.key);
-        }
+        if (buttons.length + triggers.length > 1) buttons = buttons.filter((b) => b !== item.key);
       } else if (buttons.length < 4) {
         buttons.push(item.key);
       }
     } else {
       if (triggers.includes(item.side)) {
-        if (buttons.length + triggers.length > 1) {
-          triggers = triggers.filter((t) => t !== item.side);
-        }
+        if (buttons.length + triggers.length > 1) triggers = triggers.filter((t) => t !== item.side);
       } else {
         triggers.push(item.side);
       }
@@ -358,15 +489,25 @@ export function SlotEditorOverlay({
 
   return (
     <>
-      {/* Snap reference guides */}
-      {snapGuideX !== null && (
-        <div className="snap-guide-v" style={{ left: `${snapGuideX}%` }} />
-      )}
-      {snapGuideY !== null && (
-        <div className="snap-guide-h" style={{ top: `${snapGuideY}%` }} />
+      {snapGuideX !== null && <div className="snap-guide-v" style={{ left: `${snapGuideX}%` }} />}
+      {snapGuideY !== null && <div className="snap-guide-h" style={{ top: `${snapGuideY}%` }} />}
+
+      {/* Camera Zone outline while editing */}
+      {profile.cameraMode !== 'off' && (
+        <div
+          className="editor-camera-outline"
+          style={{
+            left: `${profile.cameraZone.leftPct}%`,
+            top: `${profile.cameraZone.topPct}%`,
+            width: `${profile.cameraZone.widthPct}%`,
+            height: `${profile.cameraZone.heightPct}%`,
+          }}
+        >
+          <span>{profile.cameraMode === 'swipe' ? '独立划屏视角区' : '浮动右摇杆区'}</span>
+        </div>
       )}
 
-      {/* Draggable Zone Divider between Left Stick & Right Swipe Camera */}
+      {/* Draggable Zone Divider */}
       <div
         className="zone-divider"
         style={{ left: `${profile.leftStick.zoneWidthPct}%` }}
@@ -377,8 +518,6 @@ export function SlotEditorOverlay({
       >
         <span className="zone-divider-handle">{profile.leftStick.zoneWidthPct}%</span>
       </div>
-      <span className="zone-watermark zone-watermark-left">左摇杆区</span>
-      <span className="zone-watermark zone-watermark-right">右划屏视角区</span>
 
       {/* Left Stick Anchor Handle */}
       <div
@@ -399,59 +538,92 @@ export function SlotEditorOverlay({
         <span className="edit-tag">左摇杆锚点</span>
       </div>
 
-      {/* Draggable Independent Button Slots */}
-      {profile.slots.map((slot) => {
-        const isSelected = selectedSlot?.id === slot.id;
-        const xboxColor = slot.accent === 'xbox' ? getBindingXboxColor(slot.binding) : null;
-        const slotColor = xboxColor ?? (slot.accent === 'player' ? themeColor : '#cbd5e1');
-        const keyLabel = formatBindingShortLabel(slot.binding);
+      {/* Draggable Slots (Blind Zones + Circles) */}
+      {profile.slots
+        .filter((s) => !s.stowed)
+        .map((slot) => {
+          const isSelected = selectedSlot?.id === slot.id;
+          const isOverlapping = overlappingIds.has(slot.id);
+          const isZone = slot.widthPct !== undefined && slot.heightPct !== undefined;
+          const xboxColor = slot.accent === 'xbox' ? getBindingXboxColor(slot.binding) : null;
+          const slotColor = xboxColor ?? (slot.accent === 'player' ? themeColor : '#cbd5e1');
+          const keyLabel = formatBindingShortLabel(slot.binding);
+          const latchMode = getEffectiveSlotLatchMode(slot);
 
-        return (
-          <div
-            key={slot.id}
-            className={`ctrl-anchor is-editing ${isSelected ? 'is-selected' : ''}`}
-            style={
-              {
+          const anchorStyle: CSSProperties & { '--slot-accent': string } = isZone
+            ? {
+                left: `${slot.x}%`,
+                top: `${slot.y}%`,
+                width: `${slot.widthPct! * slot.scale}%`,
+                height: `${slot.heightPct! * slot.scale}%`,
+                transform: 'translate(-50%, -50%)',
+                opacity: slot.visible ? 1 : 0.34,
+                '--slot-accent': slotColor,
+              }
+            : {
                 left: `${slot.x}%`,
                 top: `${slot.y}%`,
                 transform: `translate(-50%, -50%) scale(calc(${slot.scale} * var(--slot-vp-scale, 1)))`,
                 opacity: slot.visible ? 1 : 0.34,
                 '--slot-accent': slotColor,
-              } as CSSProperties
-            }
-            onPointerDown={startSlotDrag(slot)}
-            onPointerMove={handleDragMove}
-            onPointerUp={handleDragUp}
-            onPointerCancel={handleDragUp}
-          >
-            <div className={`slot-btn tier-${slot.tier}`}>
-              <span className="slot-label-dual">
-                <strong className="slot-key-main">{keyLabel}</strong>
-                {slot.label && <small className="slot-key-sub">{slot.label}</small>}
-              </span>
-            </div>
-            <span className="edit-tag">
-              {keyLabel}
-              {slot.toggle ? ' · 锁' : ''}
-              {slot.dragCamera ? ' · 视' : ''}
-            </span>
-          </div>
-        );
-      })}
+              };
 
-      {/* Smart-Dock Compact Toolbar */}
+          return (
+            <div
+              key={slot.id}
+              className={[
+                'ctrl-anchor is-editing',
+                isZone ? 'is-zone-anchor' : '',
+                isSelected ? 'is-selected' : '',
+                isOverlapping ? 'is-overlapping' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              style={anchorStyle}
+              onPointerDown={startSlotDrag(slot)}
+              onPointerMove={handleDragMove}
+              onPointerUp={handleDragUp}
+              onPointerCancel={handleDragUp}
+            >
+              <div
+                className={
+                  isZone
+                    ? `blind-zone-btn corner-${slot.cornerStyle ?? 'pill'} tier-${slot.tier}`
+                    : `slot-btn tier-${slot.tier}`
+                }
+              >
+                <span className="slot-label-dual">
+                  <strong className="slot-key-main">{keyLabel}</strong>
+                  {slot.label && <small className="slot-key-sub">{slot.label}</small>}
+                </span>
+              </div>
+              <span className="edit-tag">
+                {keyLabel}
+                {latchMode === 'tap_lock' ? '·轻锁' : latchMode === 'toggle' ? '·锁' : ''}
+                {slot.dragCamera ? '·视' : ''}
+              </span>
+              {isSelected && (
+                <button
+                  type="button"
+                  className="slot-resize-handle"
+                  aria-label="拖动缩放按键"
+                  onPointerDown={startResizeDrag(slot)}
+                  onPointerMove={handleDragMove}
+                  onPointerUp={handleDragUp}
+                  onPointerCancel={handleDragUp}
+                >
+                  ⤢
+                </button>
+              )}
+            </div>
+          );
+        })}
+
+      {/* Draft Editor Toolbar */}
       <div className={`smart-dock ${dockAtTop ? 'dock-top' : 'dock-bottom'}`}>
         <div className="smart-dock-row">
-          <button type="button" className="hud-btn" onClick={onOpenProfileManager}>
-            方案：{profile.name}
-          </button>
-          <button
-            type="button"
-            className="hud-btn"
-            onClick={handleAddSlot}
-            disabled={profile.slots.length >= 24}
-          >
-            + 添加按键
+          <button type="button" className="hud-btn" onClick={handleAddSlot} disabled={profile.slots.length >= 24}>
+            + 加键
           </button>
           {selectedSlot && (
             <button
@@ -462,6 +634,12 @@ export function SlotEditorOverlay({
               编辑「{formatBindingShortLabel(selectedSlot.binding)}」
             </button>
           )}
+          <button type="button" className="hud-btn" onClick={onUndo} disabled={!canUndo}>
+            撤销
+          </button>
+          <button type="button" className="hud-btn" onClick={onRedo} disabled={!canRedo}>
+            重做
+          </button>
           <button
             type="button"
             className={`hud-btn ${gridSnap ? 'is-active' : ''}`}
@@ -469,15 +647,25 @@ export function SlotEditorOverlay({
           >
             吸附
           </button>
-          {profile.isBuiltin && (
-            <button type="button" className="hud-btn" onClick={onResetBuiltinProfile}>
-              还原默认
-            </button>
-          )}
-          <button type="button" className="hud-btn is-active" onClick={onDone}>
-            完成
+          <button type="button" className="hud-btn trial-trigger-btn" onClick={onEnterTrial}>
+            ▶ 试用
+          </button>
+          <button type="button" className="hud-btn" onClick={onResetDefault}>
+            还原默认
+          </button>
+          <button type="button" className="hud-btn" onClick={onCancel}>
+            取消
+          </button>
+          <button type="button" className="hud-btn is-active" onClick={onSave}>
+            保存
           </button>
         </div>
+
+        {overlapPairs.length > 0 && (
+          <div className="overlap-warning">
+            检测到 {overlapPairs.length} 处按键重叠，请拖动红色边框按键分开
+          </div>
+        )}
 
         {hiddenSlots.length > 0 && (
           <div className="hidden-chips">
@@ -500,13 +688,13 @@ export function SlotEditorOverlay({
         )}
       </div>
 
-      {/* Slot Inspector Drawer */}
+      {/* Slot Inspector Modal */}
       {inspectorOpen && selectedSlot && (
         <div className="inspector-backdrop" onClick={() => setInspectorOpen(false)}>
           <div className="slot-inspector" onClick={(e) => e.stopPropagation()}>
             <div className="inspector-head">
               <strong>
-                槽位检查器 · {formatBindingShortLabel(selectedSlot.binding)}
+                编辑按键 · {formatBindingShortLabel(selectedSlot.binding)}
                 {selectedSlot.label ? ` (${selectedSlot.label})` : ''}
               </strong>
               <button type="button" className="hud-btn" onClick={() => setInspectorOpen(false)}>
@@ -515,18 +703,32 @@ export function SlotEditorOverlay({
             </div>
 
             <div className="inspector-body">
-              {/* 4-row mini Xbox key grid */}
               <div className="inspector-section">
                 <div className="inspector-label-row">
                   <span>按键绑定</span>
-                  <label className="mini-switch-row">
-                    <span>组合键模式</span>
-                    <input
-                      type="checkbox"
-                      checked={comboMode}
-                      onChange={(e) => setComboMode(e.target.checked)}
-                    />
-                  </label>
+                  <div className="inspector-quick-binds">
+                    <button
+                      type="button"
+                      className="label-chip"
+                      onClick={() => {
+                        setComboMode(true);
+                        updateSlot(selectedSlot.id, {
+                          binding: { kind: 'combo', buttons: [], triggers: ['left', 'right'] },
+                          label: selectedSlot.label || '双手抓',
+                        });
+                      }}
+                    >
+                      一键双手抓(LT+RT)
+                    </button>
+                    <label className="mini-switch-row">
+                      <span>组合键</span>
+                      <input
+                        type="checkbox"
+                        checked={comboMode}
+                        onChange={(e) => setComboMode(e.target.checked)}
+                      />
+                    </label>
+                  </div>
                 </div>
                 <div className="mini-xbox-grid">
                   {XBOX_KEY_ROWS.map((row, idx) => (
@@ -555,18 +757,15 @@ export function SlotEditorOverlay({
                 </div>
               </div>
 
-              {/* Semantic Label + Quick Party Chips */}
               <div className="inspector-section">
-                <span>语义副标签（最多 4 字）</span>
+                <span>动作副标签（最多 4 字）</span>
                 <input
                   className="inspector-input"
                   value={selectedSlot.label ?? ''}
                   maxLength={8}
-                  placeholder="如：跳跃 / 抓取"
+                  placeholder="如：跳跃 / 抓取 / 切菜"
                   onChange={(e) =>
-                    updateSlot(selectedSlot.id, {
-                      label: truncateLabel(e.target.value),
-                    })
+                    updateSlot(selectedSlot.id, { label: truncateLabel(e.target.value) })
                   }
                 />
                 <div className="label-chips">
@@ -590,9 +789,20 @@ export function SlotEditorOverlay({
                 </div>
               </div>
 
-              {/* Visual Tier, Scale & Accent */}
               <div className="inspector-section">
-                <span>尺寸层级与色标</span>
+                <span>按键形状与大小</span>
+                <div className="label-chips">
+                  {SHAPE_OPTIONS.map((sh) => (
+                    <button
+                      key={sh.id}
+                      type="button"
+                      className={`label-chip ${(selectedSlot.cornerStyle ?? 'circle') === sh.id ? 'is-selected' : ''}`}
+                      onClick={() => handleSetShape(sh.id)}
+                    >
+                      {sh.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="segmented-4">
                   {TIER_OPTIONS.map((t) => (
                     <button
@@ -633,25 +843,29 @@ export function SlotEditorOverlay({
                 </div>
               </div>
 
-              {/* Advanced Flags */}
               <div className="inspector-section toggle-block">
-                <label className="toggle-row">
-                  <span>按住锁定（Toggle，点一下锁住）</span>
-                  <span className="ui-switch">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selectedSlot.toggle)}
-                      onChange={(e) =>
-                        updateSlot(selectedSlot.id, { toggle: e.target.checked })
+                <span>抓握 / 锁定辅助</span>
+                <div className="segmented-3">
+                  {LATCH_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={
+                        getEffectiveSlotLatchMode(selectedSlot) === opt.id ? 'is-selected' : ''
                       }
-                    />
-                    <span className="ui-switch-track">
-                      <span className="ui-switch-thumb" />
-                    </span>
-                  </span>
-                </label>
+                      onClick={() =>
+                        updateSlot(selectedSlot.id, {
+                          latchMode: opt.id,
+                          toggle: opt.id === 'toggle',
+                        })
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
                 <label className="toggle-row">
-                  <span>拖动转视角（Aim-while-Hold）</span>
+                  <span>按住此键拖动可同时转视角</span>
                   <span className="ui-switch">
                     <input
                       type="checkbox"
@@ -667,7 +881,6 @@ export function SlotEditorOverlay({
                 </label>
               </div>
 
-              {/* Slot Actions */}
               <div className="inspector-actions">
                 <button
                   type="button"
@@ -675,7 +888,7 @@ export function SlotEditorOverlay({
                   onClick={handleDuplicateSlot}
                   disabled={profile.slots.length >= 24}
                 >
-                  复制槽位
+                  复制按键
                 </button>
                 <button
                   type="button"

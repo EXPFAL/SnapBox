@@ -3,11 +3,11 @@ import { DEFAULT_SWIPE_CAMERA_CONFIG } from '../src/mobileLayouts.js';
 import { SwipeCameraEngine } from '../src/swipeCamera.js';
 
 describe('SwipeCameraEngine', () => {
-  it('filters sub-threshold jitter noise (< 0.6px)', () => {
+  it('filters sub-threshold jitter noise (< 0.45px)', () => {
     const engine = new SwipeCameraEngine(DEFAULT_SWIPE_CAMERA_CONFIG);
     engine.beginPointer(1, 100, 100, 0, 400);
-    const out1 = engine.movePointer(1, 100.3, 100.2, 16, 400)!;
-    const out2 = engine.movePointer(1, 100.1, 100.0, 32, 400)!;
+    const out1 = engine.movePointer(1, 100.2, 100.15, 16, 400)!;
+    const out2 = engine.movePointer(1, 100.05, 100.0, 32, 400)!;
     expect(out1).toEqual({ x: 0, y: 0 });
     expect(out2).toEqual({ x: 0, y: 0 });
   });
@@ -32,6 +32,33 @@ describe('SwipeCameraEngine', () => {
     const at120 = sim(8.33);
     expect(Math.abs(at60.x - at120.x)).toBeLessThan(0.03);
     expect(Math.abs(at60.y - at120.y)).toBeLessThan(0.01);
+  });
+
+  it('keeps slow swipes consistent and non-zero across 60Hz, 120Hz, and 240Hz', () => {
+    const speedPxPerMs = 0.055;
+    const sim = (dtMs: number) => {
+      const engine = new SwipeCameraEngine(DEFAULT_SWIPE_CAMERA_CONFIG);
+      engine.beginPointer(1, 100, 100, 0, 500);
+      let x = 100;
+      let t = 0;
+      let last = { x: 0, y: 0 };
+      while (t < 200) {
+        t += dtMs;
+        x += speedPxPerMs * dtMs;
+        last = engine.movePointer(1, x, 100, t, 500)!;
+      }
+      return last;
+    };
+
+    const at60 = sim(16.67);
+    const at120 = sim(8.33);
+    const at240 = sim(4.17);
+    expect(at60.x).toBeGreaterThan(0.15);
+    expect(at120.x).toBeGreaterThan(0.15);
+    expect(at240.x).toBeGreaterThan(0.15);
+    expect(Math.abs(at60.x - at120.x)).toBeLessThan(0.03);
+    expect(Math.abs(at120.x - at240.x)).toBeLessThan(0.03);
+    expect(Math.abs(at60.x - at240.x)).toBeLessThan(0.03);
   });
 
   it('compensates for PC game built-in deadzone on gentle swipes', () => {
@@ -98,7 +125,44 @@ describe('SwipeCameraEngine', () => {
     expect(engine.getActivePointerId()).toBeNull();
   });
 
-  it('engages gentle edge-hold turn after >= 8px travel and releases on leaving edge', () => {
+  it('does not trigger left edge-hold turn at screen center when allowLeftEdge is false', () => {
+    const engine = new SwipeCameraEngine({
+      ...DEFAULT_SWIPE_CAMERA_CONFIG,
+      edgeHoldTurn: true,
+      edgeTurnSpeed: 0.45,
+    });
+    engine.beginPointer(1, 50, 100, 0, 400, false);
+    engine.movePointer(1, 10, 100, 16, 400); // travel = 40px, inside left 22px edge
+
+    let res = engine.tickDecay(60, 16);
+    for (let i = 0; i < 16; i += 1) {
+      res = engine.tickDecay(76 + i * 16, 16);
+    }
+    expect(res.x).toBe(0);
+    expect(res.y).toBe(0);
+  });
+
+  it('allows left edge-hold only when allowLeftEdge is true and stops on moving away', () => {
+    const engine = new SwipeCameraEngine({
+      ...DEFAULT_SWIPE_CAMERA_CONFIG,
+      edgeHoldTurn: true,
+      edgeTurnSpeed: 0.45,
+    });
+    engine.beginPointer(1, 50, 100, 0, 400, true);
+    engine.movePointer(1, 10, 100, 16, 400);
+    expect(engine.tickDecay(60, 16).x).toBeCloseTo(-0.45, 4);
+
+    // Move rightward even slightly while still near the left edge -> direction guard releases turn
+    engine.movePointer(1, 18, 100, 76, 400);
+    let res = engine.tickDecay(140, 16);
+    expect(res.x).not.toBeCloseTo(-0.45, 2);
+    for (let i = 0; i < 16; i += 1) {
+      res = engine.tickDecay(156 + i * 16, 16);
+    }
+    expect(res.x).toBe(0);
+  });
+
+  it('engages right edge-hold turn only with rightward travel and releases on leaving edge', () => {
     const engine = new SwipeCameraEngine({
       ...DEFAULT_SWIPE_CAMERA_CONFIG,
       edgeHoldTurn: true,
@@ -112,12 +176,12 @@ describe('SwipeCameraEngine', () => {
     expect(edge.y).toBe(0);
     expect(edge.active).toBe(true);
 
-    // Move back inside center -> leaves edge-hold (no longer stuck at +0.45) and decays to 0
+    // Move back inside center -> leaves edge-hold and decays to 0
     engine.movePointer(1, 300, 100, 76, 400);
     const afterLeave = engine.tickDecay(140, 16);
     expect(afterLeave.x).not.toBeCloseTo(0.45, 2);
     let settled = afterLeave;
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 16; i += 1) {
       settled = engine.tickDecay(156 + i * 16, 16);
     }
     expect(settled.x).toBe(0);

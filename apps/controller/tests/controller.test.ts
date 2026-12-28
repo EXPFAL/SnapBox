@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ButtonMask } from '@snapbox/protocol';
 import {
   ALL_CONTROL_IDS,
+  BUTTON_SIZE_SCALE,
   SETTINGS_STORAGE_KEY,
   clampPlacement,
   createDefaultSettings,
@@ -14,8 +15,10 @@ import {
 } from '../src/layouts.js';
 import { HapticsController } from '../src/haptics.js';
 import {
+  BUILTIN_MOBILE_PROFILE_IDS,
   BUILTIN_MOBILE_PROFILES,
   decodeSharePayload,
+  detectLayoutOverlaps,
   encodeSharePayload,
   exportProfileToJson,
   getBuiltinMobileProfile,
@@ -141,7 +144,7 @@ describe('TouchInputAggregator', () => {
 });
 
 describe('layouts and settings persistence', () => {
-  it('provides all 13 controls for each preset with expected defaults', () => {
+  it('provides all 13 controls for each classic preset with expected defaults', () => {
     for (const preset of ['standard', 'party', 'fighting'] as const) {
       const layout = getDefaultLayout(preset);
       for (const id of ALL_CONTROL_IDS) {
@@ -174,7 +177,11 @@ describe('layouts and settings persistence', () => {
     const custom = updateControlPlacement(
       {
         ...createDefaultSettings(),
+        activeSchemeId: 'builtin:action_general',
         activePreset: 'fighting',
+        buttonSizePreset: 'large',
+        cameraSpeedPreset: 'fast',
+        hapticsLevel: 'strong',
         stickMode: 'floating',
         deadzone: 0.18,
         sensitivity: 1.25,
@@ -188,6 +195,11 @@ describe('layouts and settings persistence', () => {
 
     saveControllerSettings(custom, store);
     const loaded = loadControllerSettings(store);
+    expect(loaded.schemaVersion).toBe(3);
+    expect(loaded.activeSchemeId).toBe('builtin:action_general');
+    expect(loaded.buttonSizePreset).toBe('large');
+    expect(loaded.cameraSpeedPreset).toBe('fast');
+    expect(loaded.hapticsLevel).toBe('strong');
     expect(loaded.activePreset).toBe('fighting');
     expect(loaded.stickMode).toBe('floating');
     expect(loaded.deadzone).toBe(0.18);
@@ -200,7 +212,7 @@ describe('layouts and settings persistence', () => {
     expect(loadControllerSettings(store)).toEqual(createDefaultSettings());
   });
 
-  it('migrates legacy saved settings lacking new feel fields', () => {
+  it('migrates legacy v1 and v2 saved settings to schemaVersion 3', () => {
     const store = createMemoryStorage();
     store.setItem(
       SETTINGS_STORAGE_KEY,
@@ -215,41 +227,86 @@ describe('layouts and settings persistence', () => {
         customLayouts: {},
       }),
     );
-    const loaded = loadControllerSettings(store);
-    expect(loaded.schemaVersion).toBe(2);
-    expect(loaded.activeEngine).toBe('classic');
-    expect(loaded.activePreset).toBe('party');
-    expect(loaded.floatingFollow).toBe(false);
-    expect(loaded.stickTravel).toBe(54);
-    expect(loaded.buttonHaptics).toBe('light');
+    const loadedV1 = loadControllerSettings(store);
+    expect(loadedV1.schemaVersion).toBe(3);
+    expect(loadedV1.activeSchemeId).toBe('builtin:classic_xbox');
+    expect(loadedV1.activeEngine).toBe('classic');
+    expect(loadedV1.activePreset).toBe('party');
+
+    store.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 2,
+        activeEngine: 'mobile_hud',
+        activeMobileProfileId: 'builtin:mobile_physics',
+        mobileProfiles: {},
+      }),
+    );
+    const loadedV2 = loadControllerSettings(store);
+    expect(loadedV2.schemaVersion).toBe(3);
+    expect(loadedV2.activeSchemeId).toBe('builtin:action_general');
+    expect(loadedV2.activeEngine).toBe('mobile_hud');
+
+    store.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: 3,
+        activeSchemeId: 'builtin:game_overcooked',
+        mobileProfiles: {},
+      }),
+    );
+    const loadedLegacyGame = loadControllerSettings(store);
+    expect(loadedLegacyGame.activeSchemeId).toBe('builtin:party_general');
   });
 });
 
 describe('TouchInputAggregator mobile extensions', () => {
-  it('supports Toggle latch layer and clears all latches on resetAll', () => {
+  it('supports Toggle latch layer, explicit setSlotLatch, getLatchedEntries, and resetAll', () => {
     const agg = new TouchInputAggregator();
     expect(agg.toggleSlotLatch('grab_l', { kind: 'trigger', side: 'left' })).toBe(true);
     expect(agg.isSlotLatched('grab_l')).toBe(true);
     expect(agg.getState().lt).toBe(255);
 
+    agg.setSlotLatch('grab_r', { kind: 'trigger', side: 'right' });
+    expect(agg.getLatchedEntries()).toHaveLength(2);
+    expect(agg.getState().rt).toBe(255);
+
     // Releasing live pointers leaves latch intact
     agg.releasePointer(1);
     expect(agg.getState().lt).toBe(255);
 
-    // Toggle off
-    expect(agg.toggleSlotLatch('grab_l', { kind: 'trigger', side: 'left' })).toBe(false);
+    // Clear single latch via setSlotLatch(id, null)
+    agg.setSlotLatch('grab_l', null);
     expect(agg.getState().lt).toBe(0);
-
-    // Re-latch and force resetAll (e.g. backgrounding)
-    agg.toggleSlotLatch('grab_r', { kind: 'trigger', side: 'right' });
-    agg.setRimSprint(true);
     expect(agg.getState().rt).toBe(255);
-    expect(agg.getState().buttons & ButtonMask.LEFT_THUMB).toBeTruthy();
+
+    // Toggle off
+    expect(agg.toggleSlotLatch('grab_r', { kind: 'trigger', side: 'right' })).toBe(false);
+    expect(agg.getState().rt).toBe(0);
+
+    // Re-latch and force resetAll (e.g. backgrounding / modal opened)
+    agg.toggleSlotLatch('grab_r', { kind: 'trigger', side: 'right' });
+    agg.setRimSprint(true, { kind: 'button', button: 'B' });
+    expect(agg.getState().rt).toBe(255);
+    expect(agg.getState().buttons & ButtonMask.B).toBeTruthy();
 
     const neutral = agg.resetAll();
     expect(neutral.rt).toBe(0);
     expect(neutral.buttons).toBe(0);
     expect(agg.isSlotLatched('grab_r')).toBe(false);
+  });
+
+  it('supports custom rim sprint target (default L3 or custom RT/button)', () => {
+    const agg = new TouchInputAggregator();
+    agg.setRimSprint(true);
+    expect(agg.getState().buttons & ButtonMask.LEFT_THUMB).toBeTruthy();
+    agg.setRimSprint(false);
+    expect(agg.getState().buttons).toBe(0);
+
+    agg.setRimSprint(true, { kind: 'trigger', side: 'right' });
+    expect(agg.getState().rt).toBe(255);
+    agg.setRimSprint(false);
+    expect(agg.getState().rt).toBe(0);
   });
 
   it('supports combo multi-button + dual triggers and atomic dragCamera release', () => {
@@ -260,7 +317,6 @@ describe('TouchInputAggregator mobile extensions', () => {
       triggers: ['left', 'right'],
     });
     agg.setStick(10, 'right', 0.5, -0.5);
-    // Simultaneous left stick and secondary face button
     agg.setStick(11, 'left', -1, 0);
     agg.setButton(12, ButtonMask.B);
 
@@ -272,7 +328,6 @@ describe('TouchInputAggregator mobile extensions', () => {
     expect(s1.ry).toBeLessThan(0);
     expect(s1.lx).toBe(-32768);
 
-    // Releasing pointer 10 atomically clears combo + right stick without touching p11/p12
     agg.releasePointer(10);
     const s2 = agg.getState();
     expect(s2.buttons).toBe(ButtonMask.B);
@@ -284,23 +339,96 @@ describe('TouchInputAggregator mobile extensions', () => {
   });
 });
 
-describe('mobileLayouts and share payloads', () => {
-  it('exposes 4 complete built-in mobile profiles', () => {
-    expect(BUILTIN_MOBILE_PROFILES.map((p) => p.id)).toEqual([
-      'builtin:mobile_party',
-      'builtin:mobile_coop3d',
-      'builtin:mobile_physics',
-      'builtin:mobile_arpg',
-    ]);
-    expect(
-      getBuiltinMobileProfile('builtin:mobile_coop3d').slots.some((s) => s.dragCamera),
-    ).toBe(true);
-    expect(
-      getBuiltinMobileProfile('builtin:mobile_arpg').slots.some((s) => s.dragCamera),
-    ).toBe(true);
+describe('mobileLayouts, blind zones, and overlap detection', () => {
+  it('exposes the 2 streamlined generic touch profiles with all shoulders visible and pure Xbox labels', () => {
+    expect(BUILTIN_MOBILE_PROFILES.map((p) => p.id)).toEqual([...BUILTIN_MOBILE_PROFILE_IDS]);
+    const party = getBuiltinMobileProfile('builtin:party_general');
+    const action = getBuiltinMobileProfile('builtin:action_general');
+
+    expect(party.cameraMode).toBe('off');
+    expect(party.labelMode).toBe('xbox_only');
+    expect(party.slots.every((s) => !s.stowed)).toBe(true);
+    expect(party.slots.some((s) => s.binding.kind === 'button' && s.binding.button === 'LEFT_SHOULDER')).toBe(true);
+    expect(party.slots.some((s) => s.binding.kind === 'button' && s.binding.button === 'RIGHT_SHOULDER')).toBe(true);
+
+    expect(action.cameraMode).toBe('swipe');
+    expect(action.labelMode).toBe('xbox_only');
+    expect(action.leftStick.outerRimSprintL3).toBe(false);
+    expect(action.slots.every((s) => !s.stowed)).toBe(true);
+    expect(action.slots.some((s) => s.binding.kind === 'button' && s.binding.button === 'LEFT_SHOULDER')).toBe(true);
+    expect(action.slots.some((s) => s.binding.kind === 'button' && s.binding.button === 'RIGHT_SHOULDER')).toBe(true);
+    expect(action.slots.some((s) => s.binding.kind === 'button' && s.binding.button === 'LEFT_THUMB')).toBe(true);
+    expect(action.slots.some((s) => s.binding.kind === 'trigger' && s.binding.side === 'right' && s.dragCamera)).toBe(true);
+    expect(action.slots.some((s) => s.binding.kind === 'trigger' && s.binding.side === 'left' && s.dragCamera)).toBe(true);
   });
 
-  it('sanitizes out-of-range coordinates, invalid bindings, long labels, and oversized combos', () => {
+  it('keeps core ABXY placement consistent between party and action layouts', () => {
+    const party = getBuiltinMobileProfile('builtin:party_general');
+    const action = getBuiltinMobileProfile('builtin:action_general');
+    const findKey = (p: typeof party, btn: string) =>
+      p.slots.find((s) => s.binding.kind === 'button' && s.binding.button === btn);
+    expect(findKey(party, 'A')?.cornerStyle).toBe('br_primary');
+    expect(findKey(action, 'A')?.cornerStyle).toBe('br_primary');
+    expect(findKey(party, 'X')?.cornerStyle).toBe('bl_wing');
+    expect(findKey(action, 'X')?.cornerStyle).toBe('bl_wing');
+    expect(findKey(party, 'B')?.x).toBeGreaterThan(findKey(action, 'Y')!.x);
+    expect(findKey(party, 'Y')?.y).toBeLessThan(findKey(party, 'A')!.y);
+    expect(findKey(action, 'Y')?.y).toBeLessThan(findKey(action, 'A')!.y);
+  });
+
+  it('has ZERO hit-zone overlaps across all builtin profiles on 844x390 and 667x375 and all button sizes', () => {
+    const viewports = [
+      { w: 844, h: 390 },
+      { w: 667, h: 375 },
+    ];
+    const sizes = [
+      BUTTON_SIZE_SCALE.small,
+      BUTTON_SIZE_SCALE.standard,
+      BUTTON_SIZE_SCALE.large,
+    ];
+    for (const profile of BUILTIN_MOBILE_PROFILES) {
+      for (const vp of viewports) {
+        for (const scale of sizes) {
+          const overlaps = detectLayoutOverlaps(profile.slots, vp.w, vp.h, scale);
+          expect(
+            overlaps,
+            `${profile.id} @ ${vp.w}x${vp.h} scale=${scale} overlapped: ${JSON.stringify(overlaps)}`,
+          ).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it('detects overlapping slots accurately when two slots collide', () => {
+    const overlaps = detectLayoutOverlaps(
+      [
+        {
+          id: 'a',
+          x: 70,
+          y: 70,
+          tier: 'primary',
+          scale: 1,
+          visible: true,
+          binding: { kind: 'button', button: 'A' },
+        },
+        {
+          id: 'b',
+          x: 73,
+          y: 70,
+          tier: 'secondary',
+          scale: 1,
+          visible: true,
+          binding: { kind: 'button', button: 'B' },
+        },
+      ],
+      844,
+      390,
+      1,
+    );
+    expect(overlaps).toEqual([['a', 'b']]);
+  });
+
+  it('sanitizes out-of-range coordinates, invalid bindings, legacy toggle flag, and oversized combos', () => {
     const sanitized = sanitizeMobileProfile({
       id: 'user:bad_test',
       name: '测试脏数据',
@@ -312,6 +440,7 @@ describe('mobileLayouts and share payloads', () => {
           tier: 'primary',
           scale: 0.1,
           visible: true,
+          toggle: true,
           label: '这是一个超过四字的超长标签',
           binding: {
             kind: 'combo',
@@ -337,6 +466,7 @@ describe('mobileLayouts and share payloads', () => {
     expect(sanitized.slots[0].x).toBe(95);
     expect(sanitized.slots[0].y).toBe(5);
     expect(sanitized.slots[0].scale).toBe(0.65);
+    expect(sanitized.slots[0].latchMode).toBe('toggle');
     expect(Array.from(sanitized.slots[0].label ?? '')).toHaveLength(4);
     expect(sanitized.slots[0].binding).toEqual({
       kind: 'combo',
@@ -350,17 +480,19 @@ describe('mobileLayouts and share payloads', () => {
   });
 
   it('round-trips profile JSON and Base64Url share payloads', () => {
-    const original = getBuiltinMobileProfile('builtin:mobile_physics');
-    original.name = '猛兽派对-抓握';
+    const original = getBuiltinMobileProfile('builtin:action_general');
+    original.name = '泡姆泡姆-自定';
     const json = exportProfileToJson(original);
     const fromJson = importProfileFromJson(json);
-    expect(fromJson.name).toBe('猛兽派对-抓握');
+    expect(fromJson.name).toBe('泡姆泡姆-自定');
     expect(fromJson.slots.length).toBe(original.slots.length);
     expect(fromJson.isBuiltin).toBe(false);
 
     const encoded = encodeSharePayload(original);
     const decoded = decodeSharePayload(encoded);
-    expect(decoded.name).toBe('猛兽派对-抓握');
+    expect(decoded.name).toBe('泡姆泡姆-自定');
+    expect(decoded.mode).toBe('action_zone');
+    expect(decoded.cameraMode).toBe('swipe');
     expect(decoded.swipeCamera).toEqual(original.swipeCamera);
     expect(decoded.leftStick).toEqual(original.leftStick);
     expect(decoded.slots).toEqual(original.slots);
@@ -380,7 +512,6 @@ describe('computeStickStep', () => {
       followOrigin: true,
       bounds: { minX: 60, maxX: 180, minY: 60, maxY: 200 },
     });
-    // Without clamp origin would be 200; clamped to maxX 180.
     expect(step.originX).toBe(180);
     expect(step.originY).toBe(100);
     expect(step.knobX).toBeCloseTo(50, 4);
@@ -492,12 +623,10 @@ describe('HapticsController', () => {
     haptics.triggerGameRumble(200, 0);
     expect(calls).toHaveLength(1);
 
-    // During active rumble window, button tap must be suppressed.
     now += 40;
     haptics.triggerButtonTap('normal');
     expect(calls).toHaveLength(1);
 
-    // Zero rumble stops immediately and re-enables button taps.
     haptics.triggerGameRumble(0, 0);
     expect(calls[calls.length - 1]).toBe(0);
     now += 30;

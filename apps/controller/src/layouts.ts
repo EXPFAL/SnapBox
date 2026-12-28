@@ -1,3 +1,4 @@
+import { resolveBuiltinSchemeId } from '@snapbox/protocol';
 import type { ButtonHapticsMode } from './haptics.js';
 import {
   sanitizeMobileProfile,
@@ -8,6 +9,22 @@ import {
 export type LayoutPresetId = 'standard' | 'party' | 'fighting';
 
 export type StickMode = 'fixed' | 'floating';
+
+export type ButtonSizePreset = 'small' | 'standard' | 'large';
+export type CameraSpeedPreset = 'slow' | 'standard' | 'fast';
+export type HapticsLevel = 'off' | 'light' | 'strong';
+
+export const BUTTON_SIZE_SCALE: Record<ButtonSizePreset, number> = {
+  small: 0.88,
+  standard: 1.0,
+  large: 1.14,
+};
+
+export const CAMERA_SPEED_MULT: Record<CameraSpeedPreset, number> = {
+  slow: 0.72,
+  standard: 1.0,
+  fast: 1.42,
+};
 
 export type ControlId =
   | 'left_stick'
@@ -34,10 +51,14 @@ export interface ControlPlacement {
 export type PresetLayoutConfig = Record<ControlId, ControlPlacement>;
 
 export interface ControllerSettings {
-  schemaVersion: 2;
+  schemaVersion: 3;
+  activeSchemeId: string;
   activeEngine: LayoutEngineKind;
   activePreset: LayoutPresetId;
   activeMobileProfileId: string;
+  buttonSizePreset: ButtonSizePreset;
+  cameraSpeedPreset: CameraSpeedPreset;
+  hapticsLevel: HapticsLevel;
   stickMode: StickMode;
   floatingFollow: boolean;
   stickTravel: number;
@@ -159,16 +180,20 @@ const DEFAULT_LAYOUTS: Record<LayoutPresetId, PresetLayoutConfig> = {
 
 export function createDefaultSettings(): ControllerSettings {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
+    activeSchemeId: 'builtin:party_general',
     activeEngine: 'mobile_hud',
     activePreset: 'standard',
-    activeMobileProfileId: 'builtin:mobile_party',
-    stickMode: 'fixed',
+    activeMobileProfileId: 'builtin:party_general',
+    buttonSizePreset: 'standard',
+    cameraSpeedPreset: 'standard',
+    hapticsLevel: 'light',
+    stickMode: 'floating',
     floatingFollow: false,
     stickTravel: 54,
     deadzone: 0.1,
     sensitivity: 1.0,
-    globalOpacity: 0.9,
+    globalOpacity: 0.92,
     hapticsEnabled: true,
     buttonHaptics: 'light',
     visualRumbleEnabled: true,
@@ -267,6 +292,18 @@ function isEngineKind(value: unknown): value is LayoutEngineKind {
   return value === 'classic' || value === 'mobile_hud';
 }
 
+function isButtonSizePreset(value: unknown): value is ButtonSizePreset {
+  return value === 'small' || value === 'standard' || value === 'large';
+}
+
+function isCameraSpeedPreset(value: unknown): value is CameraSpeedPreset {
+  return value === 'slow' || value === 'standard' || value === 'fast';
+}
+
+function isHapticsLevel(value: unknown): value is HapticsLevel {
+  return value === 'off' || value === 'light' || value === 'strong';
+}
+
 function parseCustomLayout(raw: unknown, fallback: PresetLayoutConfig): PresetLayoutConfig | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return undefined;
@@ -301,7 +338,7 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
       return defaults;
     }
     const obj = parsed as Record<string, unknown>;
-    const isLegacyV1 = obj.schemaVersion !== 2;
+    const ver = typeof obj.schemaVersion === 'number' ? obj.schemaVersion : 1;
 
     const customLayouts: Partial<Record<LayoutPresetId, PresetLayoutConfig>> = {};
     if (obj.customLayouts && typeof obj.customLayouts === 'object' && !Array.isArray(obj.customLayouts)) {
@@ -324,19 +361,64 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
       }
     }
 
-    return {
-      schemaVersion: 2,
-      // Legacy v1 users stay on classic engine automatically so their UI never shifts unexpectedly.
-      activeEngine: isLegacyV1
+    let activeSchemeId = defaults.activeSchemeId;
+    if (ver >= 3 && typeof obj.activeSchemeId === 'string' && obj.activeSchemeId.trim()) {
+      const rawId = obj.activeSchemeId.trim();
+      activeSchemeId = mobileProfiles[rawId]
+        ? rawId
+        : (resolveBuiltinSchemeId(rawId) ?? defaults.activeSchemeId);
+    } else if (ver === 2) {
+      if (obj.activeEngine === 'classic') {
+        activeSchemeId = 'builtin:classic_xbox';
+      } else if (typeof obj.activeMobileProfileId === 'string' && obj.activeMobileProfileId.trim()) {
+        const oldId = obj.activeMobileProfileId.trim();
+        activeSchemeId = mobileProfiles[oldId]
+          ? oldId
+          : (resolveBuiltinSchemeId(oldId) ?? defaults.activeSchemeId);
+      }
+    } else {
+      // Legacy v1 users stay on classic Xbox layout so their controls never vanish unexpectedly.
+      activeSchemeId = 'builtin:classic_xbox';
+    }
+
+    const activeEngine: LayoutEngineKind =
+      activeSchemeId === 'builtin:classic_xbox'
         ? 'classic'
-        : isEngineKind(obj.activeEngine)
+        : isEngineKind(obj.activeEngine) && ver >= 3
           ? obj.activeEngine
-          : defaults.activeEngine,
+          : 'mobile_hud';
+
+    const hapticsEnabled =
+      typeof obj.hapticsEnabled === 'boolean' ? obj.hapticsEnabled : defaults.hapticsEnabled;
+    const buttonHaptics = isButtonHapticsMode(obj.buttonHaptics)
+      ? obj.buttonHaptics
+      : defaults.buttonHaptics;
+    const visualRumbleEnabled =
+      typeof obj.visualRumbleEnabled === 'boolean'
+        ? obj.visualRumbleEnabled
+        : defaults.visualRumbleEnabled;
+    const hapticsLevel: HapticsLevel = isHapticsLevel(obj.hapticsLevel)
+      ? obj.hapticsLevel
+      : !hapticsEnabled && !visualRumbleEnabled
+        ? 'off'
+        : buttonHaptics === 'medium'
+          ? 'strong'
+          : 'light';
+
+    return {
+      schemaVersion: 3,
+      activeSchemeId,
+      activeEngine,
       activePreset: isPresetId(obj.activePreset) ? obj.activePreset : defaults.activePreset,
       activeMobileProfileId:
-        typeof obj.activeMobileProfileId === 'string' && obj.activeMobileProfileId.trim()
-          ? obj.activeMobileProfileId.trim()
-          : defaults.activeMobileProfileId,
+        activeSchemeId === 'builtin:classic_xbox' ? defaults.activeMobileProfileId : activeSchemeId,
+      buttonSizePreset: isButtonSizePreset(obj.buttonSizePreset)
+        ? obj.buttonSizePreset
+        : defaults.buttonSizePreset,
+      cameraSpeedPreset: isCameraSpeedPreset(obj.cameraSpeedPreset)
+        ? obj.cameraSpeedPreset
+        : defaults.cameraSpeedPreset,
+      hapticsLevel,
       stickMode: isStickMode(obj.stickMode) ? obj.stickMode : defaults.stickMode,
       floatingFollow:
         typeof obj.floatingFollow === 'boolean' ? obj.floatingFollow : defaults.floatingFollow,
@@ -354,15 +436,9 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
         typeof obj.globalOpacity === 'number'
           ? clamp(obj.globalOpacity, 0.35, 1.0)
           : defaults.globalOpacity,
-      hapticsEnabled:
-        typeof obj.hapticsEnabled === 'boolean' ? obj.hapticsEnabled : defaults.hapticsEnabled,
-      buttonHaptics: isButtonHapticsMode(obj.buttonHaptics)
-        ? obj.buttonHaptics
-        : defaults.buttonHaptics,
-      visualRumbleEnabled:
-        typeof obj.visualRumbleEnabled === 'boolean'
-          ? obj.visualRumbleEnabled
-          : defaults.visualRumbleEnabled,
+      hapticsEnabled,
+      buttonHaptics,
+      visualRumbleEnabled,
       customLayouts,
       mobileProfiles,
     };

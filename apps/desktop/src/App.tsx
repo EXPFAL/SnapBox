@@ -14,7 +14,7 @@ import type { NetworkInterfaceInfo, RoomSnapshot, SystemDiagnostics } from './ty
 function createFallbackSnapshot(): RoomSnapshot {
   return {
     protocolVersion: PROTOCOL_VERSION,
-    serverVersion: '0.1.0',
+    serverVersion: '1.0.0',
     serverPort: 9380,
     selectedIp: '127.0.0.1',
     bindError: null,

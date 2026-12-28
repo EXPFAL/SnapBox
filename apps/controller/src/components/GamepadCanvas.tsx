@@ -37,9 +37,17 @@ interface GamepadCanvasProps {
   connection: SnapBoxConnection;
   session: ControllerSessionState;
   settings: ControllerSettings;
+  displayName: string;
+  buttonScale: number;
+  uiOverlayBlocked: boolean;
   editing: boolean;
-  onOpenSettings: () => void;
-  onSetEditing: (editing: boolean) => void;
+  trialActive: boolean;
+  onOpenGamePicker: () => void;
+  onOpenFeelSettings: () => void;
+  onEnterEditMode: () => void;
+  onToggleTrial: (trial: boolean) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: () => void;
   onChangeSettings: (next: ControllerSettings) => void;
 }
 
@@ -67,11 +75,20 @@ export function GamepadCanvas({
   connection,
   session,
   settings,
+  displayName,
+  buttonScale,
+  uiOverlayBlocked,
   editing,
-  onOpenSettings,
-  onSetEditing,
+  trialActive,
+  onOpenGamePicker,
+  onOpenFeelSettings,
+  onEnterEditMode,
+  onToggleTrial,
+  onCancelEdit,
+  onSaveEdit,
   onChangeSettings,
 }: GamepadCanvasProps) {
+  const isEditingView = editing && !trialActive;
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const aggregatorRef = useRef(new TouchInputAggregator());
   const stickOriginsRef = useRef<Record<StickSide, { cx: number; cy: number } | null>>({
@@ -131,10 +148,16 @@ export function GamepadCanvas({
   }, [connection]);
 
   useEffect(() => {
-    if (editing) {
+    if (isEditingView || uiOverlayBlocked) {
       clearAllInputs();
     }
-  }, [editing, clearAllInputs]);
+  }, [isEditingView, uiOverlayBlocked, clearAllInputs]);
+
+  useEffect(() => {
+    if (session.phase !== 'connected') {
+      clearAllInputs();
+    }
+  }, [session.phase, clearAllInputs]);
 
   useEffect(() => {
     const onVis = () => {
@@ -151,7 +174,7 @@ export function GamepadCanvas({
 
   // Layout editor drag handlers
   const handleEditPointerDown = (controlId: ControlId) => (e: PointerEvent<HTMLDivElement>) => {
-    if (!editing) return;
+    if (!isEditingView) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -168,7 +191,7 @@ export function GamepadCanvas({
 
   const handleEditPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
-    if (!editing || !drag || drag.pointerId !== e.pointerId) return;
+    if (!isEditingView || !drag || drag.pointerId !== e.pointerId) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0 || rect.height === 0) return;
     e.preventDefault();
@@ -190,7 +213,7 @@ export function GamepadCanvas({
 
   // Digital buttons with crisp Android tactile click
   const onBtnDown = (mask: number) => (e: PointerEvent<HTMLButtonElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -200,7 +223,7 @@ export function GamepadCanvas({
   };
 
   const onBtnUp = (e: PointerEvent<HTMLButtonElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     e.preventDefault();
     e.stopPropagation();
     if (aggregatorRef.current.releasePointer(e.pointerId)) {
@@ -210,7 +233,7 @@ export function GamepadCanvas({
 
   // Triggers (LT/RT) with slightly heavier tactile tap
   const onTriggerDown = (side: 'left' | 'right') => (e: PointerEvent<HTMLButtonElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -220,7 +243,7 @@ export function GamepadCanvas({
   };
 
   const onTriggerUp = (e: PointerEvent<HTMLButtonElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     e.preventDefault();
     e.stopPropagation();
     if (aggregatorRef.current.releasePointer(e.pointerId)) {
@@ -243,7 +266,7 @@ export function GamepadCanvas({
   };
 
   const onDpadDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -251,13 +274,13 @@ export function GamepadCanvas({
   };
 
   const onDpadMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (editing || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    if (isEditingView || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
     e.preventDefault();
     applyDpadFromPointer(e.currentTarget, e.pointerId, e.clientX, e.clientY);
   };
 
   const onDpadUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     e.preventDefault();
     lastDpadMaskRef.current = 0;
     if (aggregatorRef.current.releasePointer(e.pointerId)) {
@@ -349,7 +372,7 @@ export function GamepadCanvas({
   };
 
   const onFixedStickDown = (side: StickSide) => (e: PointerEvent<HTMLDivElement>) => {
-    if (editing) return;
+    if (isEditingView) return;
     if (aggregatorRef.current.hasStickOwner(side)) return;
     e.preventDefault();
     e.stopPropagation();
@@ -367,13 +390,13 @@ export function GamepadCanvas({
   };
 
   const onFixedStickMove = (side: StickSide) => (e: PointerEvent<HTMLDivElement>) => {
-    if (editing || aggregatorRef.current.getStickOwner(side) !== e.pointerId) return;
+    if (isEditingView || aggregatorRef.current.getStickOwner(side) !== e.pointerId) return;
     e.preventDefault();
     updateStickVector(side, e.pointerId, e.clientX, e.clientY, false);
   };
 
   const onFixedStickUp = (side: StickSide) => (e: PointerEvent<HTMLDivElement>) => {
-    if (editing || aggregatorRef.current.getStickOwner(side) !== e.pointerId) return;
+    if (isEditingView || aggregatorRef.current.getStickOwner(side) !== e.pointerId) return;
     e.preventDefault();
     stickOriginsRef.current[side] = null;
     rimLatchedRef.current[side] = false;
@@ -388,7 +411,7 @@ export function GamepadCanvas({
 
   // Floating left-stick zone with origin-follow leash
   const onFloatingDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (editing || settings.stickMode !== 'floating') return;
+    if (isEditingView || settings.stickMode !== 'floating') return;
     if (aggregatorRef.current.hasStickOwner('left')) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -411,13 +434,13 @@ export function GamepadCanvas({
   };
 
   const onFloatingMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (editing || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
+    if (isEditingView || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
     e.preventDefault();
     updateStickVector('left', e.pointerId, e.clientX, e.clientY, settings.floatingFollow);
   };
 
   const onFloatingUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (editing || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
+    if (isEditingView || aggregatorRef.current.getStickOwner('left') !== e.pointerId) return;
     e.preventDefault();
     stickOriginsRef.current.left = null;
     stickTouchAnchorRef.current = null;
@@ -430,23 +453,24 @@ export function GamepadCanvas({
 
   const wrapStyle = (id: ControlId): CSSProperties => {
     const p = layout[id];
+    const effectiveScale = id === 'left_stick' || id === 'right_stick' ? p.scale : p.scale * buttonScale;
     return {
       left: `${p.x}%`,
       top: `${p.y}%`,
-      transform: `translate(-50%, -50%) scale(${p.scale})`,
-      opacity: editing ? (p.visible ? 1 : 0.3) : settings.globalOpacity,
+      transform: `translate(-50%, -50%) scale(${effectiveScale})`,
+      opacity: isEditingView ? (p.visible ? 1 : 0.3) : settings.globalOpacity,
     };
   };
 
   const renderControlShell = (id: ControlId, content: React.ReactNode) => {
     const p = layout[id];
-    if (!p.visible && !editing) return null;
-    if (id === 'left_stick' && settings.stickMode === 'floating' && !editing) return null;
+    if (!p.visible && !isEditingView) return null;
+    if (id === 'left_stick' && settings.stickMode === 'floating' && !isEditingView) return null;
 
     return (
       <div
         key={id}
-        className={`ctrl-anchor ${editing ? 'is-editing' : ''} ${editing && selectedControl === id ? 'is-selected' : ''}`}
+        className={`ctrl-anchor ${isEditingView ? 'is-editing' : ''} ${isEditingView && selectedControl === id ? 'is-selected' : ''}`}
         style={wrapStyle(id)}
         onPointerDown={handleEditPointerDown(id)}
         onPointerMove={handleEditPointerMove}
@@ -454,7 +478,7 @@ export function GamepadCanvas({
         onPointerCancel={handleEditPointerUp}
       >
         {content}
-        {editing && <span className="edit-tag">{CONTROL_LABELS[id]}</span>}
+        {isEditingView && <span className="edit-tag">{CONTROL_LABELS[id]}</span>}
       </div>
     );
   };
@@ -499,7 +523,7 @@ export function GamepadCanvas({
 
   return (
     <div
-      className={`gamepad-root ${editing ? 'mode-editing' : ''}`}
+      className={`gamepad-root ${isEditingView ? 'mode-editing' : ''}`}
       style={
         {
           '--player-color': theme.color,
@@ -519,18 +543,38 @@ export function GamepadCanvas({
         </div>
       )}
 
-      <HudBar
-        connection={connection}
-        session={session}
-        nickname={nickname}
-        activeLabel={presetMeta.name}
-        editing={editing}
-        onNicknameChange={setNickname}
-        onOpenSettings={onOpenSettings}
-        onToggleEdit={() => onSetEditing(!editing)}
-      />
+      {!editing && (
+        <HudBar
+          connection={connection}
+          session={session}
+          nickname={nickname}
+          activeLabel={displayName || presetMeta.name}
+          editing={false}
+          onNicknameChange={setNickname}
+          onOpenGamePicker={onOpenGamePicker}
+          onOpenFeelSettings={onOpenFeelSettings}
+          onEnterEditMode={onEnterEditMode}
+        />
+      )}
 
-      {session.errorMessage && !editing && (
+      {trialActive && (
+        <div className="trial-banner">
+          <span>正在试用经典布局 · 请直接操作测试手感</span>
+          <div className="trial-banner-actions">
+            <button type="button" className="hud-btn" onClick={() => onToggleTrial(false)}>
+              继续改键
+            </button>
+            <button type="button" className="hud-btn" onClick={onCancelEdit}>
+              放弃修改
+            </button>
+            <button type="button" className="hud-btn is-active" onClick={onSaveEdit}>
+              保存生效
+            </button>
+          </div>
+        </div>
+      )}
+
+      {session.errorMessage && !isEditingView && (
         <div className="error-overlay">
           <div className="error-card">
             <p>{session.errorMessage}</p>
@@ -541,9 +585,9 @@ export function GamepadCanvas({
         </div>
       )}
 
-      <div ref={canvasRef} className={`gamepad-canvas ${editing ? 'show-grid' : ''}`}>
+      <div ref={canvasRef} className={`gamepad-canvas ${isEditingView ? 'show-grid' : ''}`}>
         {/* Floating left stick capture zone + canvas-aligned visual rings */}
-        {!editing && settings.stickMode === 'floating' && layout.left_stick.visible && (
+        {!isEditingView && settings.stickMode === 'floating' && layout.left_stick.visible && (
           <>
             <div
               className="floating-stick-zone"
@@ -810,7 +854,7 @@ export function GamepadCanvas({
         )}
 
         {/* Floating Visual Layout Editor Toolbar */}
-        {editing && (
+        {isEditingView && (
           <div className="editor-bar">
             <div className="editor-row">
               <strong className="editor-selected">{CONTROL_LABELS[selectedControl]}</strong>
@@ -847,17 +891,23 @@ export function GamepadCanvas({
               </button>
               <button
                 type="button"
-                className="hud-btn"
-                onClick={() => onChangeSettings(resetPresetLayout(settings, settings.activePreset))}
+                className="hud-btn trial-trigger-btn"
+                onClick={() => onToggleTrial(true)}
               >
-                恢复默认
+                ▶ 试用
               </button>
               <button
                 type="button"
-                className="hud-btn is-active"
-                onClick={() => onSetEditing(false)}
+                className="hud-btn"
+                onClick={() => onChangeSettings(resetPresetLayout(settings, settings.activePreset))}
               >
-                完成
+                还原默认
+              </button>
+              <button type="button" className="hud-btn" onClick={onCancelEdit}>
+                取消
+              </button>
+              <button type="button" className="hud-btn is-active" onClick={onSaveEdit}>
+                保存
               </button>
             </div>
             {hiddenControls.length > 0 && (

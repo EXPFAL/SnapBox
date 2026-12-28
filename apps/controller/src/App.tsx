@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getGameCatalogEntry, resolveBuiltinSchemeId } from '@snapbox/protocol';
 import { SnapBoxConnection, type ControllerSessionState } from './connection';
+import { FeelSettingsDrawer } from './components/FeelSettingsDrawer';
+import { GamePickerModal } from './components/GamePickerModal';
 import { GamepadCanvas } from './components/GamepadCanvas';
 import { MobileHudCanvas } from './components/MobileHudCanvas';
-import { ProfileManagerModal } from './components/ProfileManagerModal';
-import { SettingsDrawer } from './components/SettingsDrawer';
 import {
+  BUTTON_SIZE_SCALE,
+  CAMERA_SPEED_MULT,
+  PRESET_META,
   loadControllerSettings,
   saveControllerSettings,
   type ControllerSettings,
+  type LayoutPresetId,
 } from './layouts';
 import {
-  BUILTIN_MOBILE_PROFILE_IDS,
+  cloneMobileProfile,
   createBlankMobileProfile,
   decodeSharePayload,
   duplicateMobileProfile,
+  getBuiltinMobileProfile,
   getEffectiveMobileProfile,
+  getSchemeDisplayName,
   type MobileHudProfile,
 } from './mobileLayouts';
 
@@ -28,14 +35,28 @@ const INITIAL_SESSION: ControllerSessionState = {
   rumble: { largeMotor: 0, smallMotor: 0, led: 0xff },
 };
 
+interface TouchEditSession {
+  draft: MobileHudProfile;
+  history: MobileHudProfile[];
+  future: MobileHudProfile[];
+  trialActive: boolean;
+}
+
+interface ClassicEditSession {
+  draftSettings: ControllerSettings;
+  trialActive: boolean;
+}
+
 export function App() {
   const [conn, setConn] = useState<SnapBoxConnection | null>(null);
   const [session, setSession] = useState<ControllerSessionState>(INITIAL_SESSION);
   const [settings, setSettings] = useState<ControllerSettings>(() => loadControllerSettings());
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [profileManagerOpen, setProfileManagerOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [gamePickerOpen, setGamePickerOpen] = useState(false);
+  const [feelSettingsOpen, setFeelSettingsOpen] = useState(false);
+  const [touchEdit, setTouchEdit] = useState<TouchEditSession | null>(null);
+  const [classicEdit, setClassicEdit] = useState<ClassicEditSession | null>(null);
   const [pendingShare, setPendingShare] = useState<MobileHudProfile | null>(null);
+  const [autoToast, setAutoToast] = useState<string | null>(null);
 
   useEffect(() => {
     const instance = new SnapBoxConnection(setSession);
@@ -45,20 +66,56 @@ export function App() {
     };
   }, []);
 
-  // Detect ?profile=<base64url> share payload on startup
+  // Detect ?game=<code> (from host QR code) or ?profile=<base64url> share payload on startup
   useEffect(() => {
     try {
       const url = new URL(window.location.href);
+      let mutated = false;
+
+      const gameParam = url.searchParams.get('game');
+      if (gameParam) {
+        const resolvedId = resolveBuiltinSchemeId(gameParam);
+        const entry = getGameCatalogEntry(gameParam);
+        if (resolvedId && entry) {
+          setSettings((prev) => {
+            const isClassic = resolvedId === 'builtin:classic_xbox';
+            const next: ControllerSettings = {
+              ...prev,
+              schemaVersion: 3,
+              activeSchemeId: resolvedId,
+              activeEngine: isClassic ? 'classic' : 'mobile_hud',
+              activeMobileProfileId: isClassic ? prev.activeMobileProfileId : resolvedId,
+            };
+            saveControllerSettings(next);
+            return next;
+          });
+          setAutoToast(`已按房主设置自动切换为「${entry.name}」布局（点左上角可随时更换）`);
+        }
+        url.searchParams.delete('game');
+        mutated = true;
+      }
+
       const encoded = url.searchParams.get('profile');
-      if (!encoded) return;
-      const decoded = decodeSharePayload(encoded);
-      setPendingShare(decoded);
-      url.searchParams.delete('profile');
-      window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
+      if (encoded) {
+        const decoded = decodeSharePayload(encoded);
+        setPendingShare(decoded);
+        url.searchParams.delete('profile');
+        mutated = true;
+      }
+
+      if (mutated) {
+        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
+      }
     } catch {
-      // Ignore invalid share links silently
+      // Ignore malformed URL params silently
     }
   }, []);
+
+  useEffect(() => {
+    if (!autoToast) return;
+    const timer = window.setTimeout(() => setAutoToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [autoToast]);
 
   useEffect(() => {
     conn?.setHapticsEnabled(settings.hapticsEnabled);
@@ -68,38 +125,72 @@ export function App() {
     conn?.setButtonHaptics(settings.buttonHaptics);
   }, [conn, settings.buttonHaptics]);
 
-  const handleChangeSettings = useCallback((next: ControllerSettings) => {
-    setSettings(next);
-    saveControllerSettings(next);
-  }, []);
-
   const handlePatchSettings = useCallback((patch: Partial<ControllerSettings>) => {
     setSettings((prev) => {
-      const next = { ...prev, ...patch };
+      const next: ControllerSettings = { ...prev, ...patch, schemaVersion: 3 };
       saveControllerSettings(next);
       return next;
     });
   }, []);
 
-  const allMobileProfiles = useMemo(() => {
-    const builtins = BUILTIN_MOBILE_PROFILE_IDS.map((id) =>
-      getEffectiveMobileProfile(id, settings.mobileProfiles),
-    );
-    const users = Object.values(settings.mobileProfiles)
-      .filter((p) => !p.isBuiltin)
-      .sort((a, b) => b.updatedAt - a.updatedAt);
-    return [...builtins, ...users];
-  }, [settings.mobileProfiles]);
+  const isClassic = settings.activeSchemeId === 'builtin:classic_xbox';
 
-  const activeMobileProfile = useMemo(
-    () => getEffectiveMobileProfile(settings.activeMobileProfileId, settings.mobileProfiles),
-    [settings.activeMobileProfileId, settings.mobileProfiles],
+  const userProfiles = useMemo(
+    () =>
+      Object.values(settings.mobileProfiles)
+        .filter((p) => !p.isBuiltin)
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [settings.mobileProfiles],
   );
 
-  const handleUpdateMobileProfile = useCallback((nextProfile: MobileHudProfile) => {
+  const activeTouchProfile = useMemo(
+    () =>
+      getEffectiveMobileProfile(
+        isClassic ? settings.activeMobileProfileId : settings.activeSchemeId,
+        settings.mobileProfiles,
+      ),
+    [isClassic, settings.activeMobileProfileId, settings.activeSchemeId, settings.mobileProfiles],
+  );
+
+  const displayName = useMemo(() => {
+    if (isClassic) {
+      const sub = PRESET_META.find((p) => p.id === settings.activePreset);
+      return sub ? `经典·${sub.name}` : '经典完整手柄';
+    }
+    return getSchemeDisplayName(settings.activeSchemeId, settings.mobileProfiles);
+  }, [isClassic, settings.activePreset, settings.activeSchemeId, settings.mobileProfiles]);
+
+  const handleSelectScheme = useCallback((schemeId: string) => {
+    setTouchEdit(null);
+    setClassicEdit(null);
+    setSettings((prev) => {
+      const classic = schemeId === 'builtin:classic_xbox';
+      const next: ControllerSettings = {
+        ...prev,
+        schemaVersion: 3,
+        activeSchemeId: schemeId,
+        activeEngine: classic ? 'classic' : 'mobile_hud',
+        activeMobileProfileId: classic ? prev.activeMobileProfileId : schemeId,
+      };
+      saveControllerSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectClassicPreset = useCallback(
+    (preset: LayoutPresetId) => {
+      handlePatchSettings({ activePreset: preset });
+    },
+    [handlePatchSettings],
+  );
+
+  const handleUpdateTouchProfile = useCallback((nextProfile: MobileHudProfile) => {
     setSettings((prev) => {
       const next: ControllerSettings = {
         ...prev,
+        schemaVersion: 3,
+        activeSchemeId: nextProfile.id,
+        activeEngine: 'mobile_hud',
         activeMobileProfileId: nextProfile.id,
         mobileProfiles: {
           ...prev.mobileProfiles,
@@ -115,10 +206,7 @@ export function App() {
     setSettings((prev) => {
       const nextMap = { ...prev.mobileProfiles };
       delete nextMap[profileId];
-      const next: ControllerSettings = {
-        ...prev,
-        mobileProfiles: nextMap,
-      };
+      const next: ControllerSettings = { ...prev, schemaVersion: 3, mobileProfiles: nextMap };
       saveControllerSettings(next);
       return next;
     });
@@ -126,17 +214,15 @@ export function App() {
 
   const handleCreateBlank = useCallback(() => {
     const created = createBlankMobileProfile();
-    handleUpdateMobileProfile(created);
-    handlePatchSettings({ activeEngine: 'mobile_hud', activeMobileProfileId: created.id });
-  }, [handleUpdateMobileProfile, handlePatchSettings]);
+    handleUpdateTouchProfile(created);
+  }, [handleUpdateTouchProfile]);
 
   const handleDuplicateProfile = useCallback(
     (source: MobileHudProfile) => {
       const copy = duplicateMobileProfile(source);
-      handleUpdateMobileProfile(copy);
-      handlePatchSettings({ activeEngine: 'mobile_hud', activeMobileProfileId: copy.id });
+      handleUpdateTouchProfile(copy);
     },
-    [handleUpdateMobileProfile, handlePatchSettings],
+    [handleUpdateTouchProfile],
   );
 
   const handleRenameProfile = useCallback((profileId: string, newName: string) => {
@@ -145,6 +231,7 @@ export function App() {
       if (!target || target.isBuiltin) return prev;
       const next: ControllerSettings = {
         ...prev,
+        schemaVersion: 3,
         mobileProfiles: {
           ...prev.mobileProfiles,
           [profileId]: { ...target, name: newName, updatedAt: Date.now() },
@@ -159,13 +246,14 @@ export function App() {
     setSettings((prev) => {
       const nextMap = { ...prev.mobileProfiles };
       delete nextMap[profileId];
-      const nextActive =
-        prev.activeMobileProfileId === profileId
-          ? 'builtin:mobile_party'
-          : prev.activeMobileProfileId;
+      const fallback =
+        prev.activeSchemeId === profileId ? 'builtin:party_general' : prev.activeSchemeId;
       const next: ControllerSettings = {
         ...prev,
-        activeMobileProfileId: nextActive,
+        schemaVersion: 3,
+        activeSchemeId: fallback,
+        activeMobileProfileId:
+          fallback === 'builtin:classic_xbox' ? 'builtin:party_general' : fallback,
         mobileProfiles: nextMap,
       };
       saveControllerSettings(next);
@@ -175,90 +263,220 @@ export function App() {
 
   const handleImportProfile = useCallback(
     (imported: MobileHudProfile) => {
-      const existsSameName = allMobileProfiles.some((p) => p.name === imported.name);
+      const existsSameName = userProfiles.some((p) => p.name === imported.name);
       const finalProfile: MobileHudProfile = existsSameName
         ? { ...imported, name: Array.from(`${imported.name}(导入)`).slice(0, 20).join('') }
         : imported;
-      handleUpdateMobileProfile(finalProfile);
-      handlePatchSettings({
-        activeEngine: 'mobile_hud',
-        activeMobileProfileId: finalProfile.id,
-      });
+      handleUpdateTouchProfile(finalProfile);
     },
-    [allMobileProfiles, handleUpdateMobileProfile, handlePatchSettings],
+    [userProfiles, handleUpdateTouchProfile],
   );
+
+  // Draft edit handlers (touch layouts)
+  const handleEnterEditMode = useCallback(() => {
+    setGamePickerOpen(false);
+    setFeelSettingsOpen(false);
+    if (isClassic) {
+      setClassicEdit({
+        draftSettings: {
+          ...settings,
+          customLayouts: { ...settings.customLayouts },
+        },
+        trialActive: false,
+      });
+    } else {
+      setTouchEdit({
+        draft: cloneMobileProfile(activeTouchProfile),
+        history: [],
+        future: [],
+        trialActive: false,
+      });
+    }
+  }, [isClassic, settings, activeTouchProfile]);
+
+  const handlePushHistory = useCallback(() => {
+    setTouchEdit((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        history: [...prev.history.slice(-29), cloneMobileProfile(prev.draft)],
+        future: [],
+      };
+    });
+  }, []);
+
+  const handleTouchDraftChange = useCallback((next: MobileHudProfile, commitHistory: boolean) => {
+    setTouchEdit((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        draft: next,
+        history: commitHistory
+          ? [...prev.history.slice(-29), cloneMobileProfile(prev.draft)]
+          : prev.history,
+        future: commitHistory ? [] : prev.future,
+      };
+    });
+  }, []);
+
+  const handleTouchUndo = useCallback(() => {
+    setTouchEdit((prev) => {
+      if (!prev || prev.history.length === 0) return prev;
+      const previous = prev.history[prev.history.length - 1];
+      return {
+        ...prev,
+        draft: previous,
+        history: prev.history.slice(0, -1),
+        future: [cloneMobileProfile(prev.draft), ...prev.future.slice(0, 29)],
+      };
+    });
+  }, []);
+
+  const handleTouchRedo = useCallback(() => {
+    setTouchEdit((prev) => {
+      if (!prev || prev.future.length === 0) return prev;
+      const next = prev.future[0];
+      return {
+        ...prev,
+        draft: next,
+        history: [...prev.history.slice(-29), cloneMobileProfile(prev.draft)],
+        future: prev.future.slice(1),
+      };
+    });
+  }, []);
+
+  const handleTouchResetDefault = useCallback(() => {
+    setTouchEdit((prev) => {
+      if (!prev) return prev;
+      const targetId = prev.draft.isBuiltin
+        ? prev.draft.id
+        : (prev.draft.baseBuiltinId ?? 'builtin:party_general');
+      const base = getBuiltinMobileProfile(targetId);
+      const resetDraft: MobileHudProfile = prev.draft.isBuiltin
+        ? base
+        : {
+            ...base,
+            id: prev.draft.id,
+            name: prev.draft.name,
+            isBuiltin: false,
+            baseBuiltinId: targetId,
+            updatedAt: Date.now(),
+          };
+      return {
+        ...prev,
+        draft: resetDraft,
+        history: [...prev.history.slice(-29), cloneMobileProfile(prev.draft)],
+        future: [],
+      };
+    });
+  }, []);
+
+  const handleSaveTouchEdit = useCallback(() => {
+    if (!touchEdit) return;
+    handleUpdateTouchProfile({ ...touchEdit.draft, updatedAt: Date.now() });
+    setTouchEdit(null);
+  }, [touchEdit, handleUpdateTouchProfile]);
+
+  const handleSaveClassicEdit = useCallback(() => {
+    if (!classicEdit) return;
+    setSettings(classicEdit.draftSettings);
+    saveControllerSettings(classicEdit.draftSettings);
+    setClassicEdit(null);
+  }, [classicEdit]);
 
   if (!conn) return null;
 
+  const buttonScale = BUTTON_SIZE_SCALE[settings.buttonSizePreset];
+  const cameraSpeedMult = CAMERA_SPEED_MULT[settings.cameraSpeedPreset];
+  const uiOverlayBlocked = gamePickerOpen || feelSettingsOpen || pendingShare !== null;
+
   return (
     <>
-      {settings.activeEngine === 'mobile_hud' ? (
+      {!isClassic ? (
         <MobileHudCanvas
           connection={conn}
           session={session}
-          profile={activeMobileProfile}
-          allProfiles={allMobileProfiles}
+          profile={touchEdit ? touchEdit.draft : activeTouchProfile}
+          displayName={displayName}
+          buttonScale={buttonScale}
+          cameraSpeedMult={cameraSpeedMult}
           globalOpacity={settings.globalOpacity}
           deadzone={settings.deadzone}
           sensitivity={settings.sensitivity}
           visualRumbleEnabled={settings.visualRumbleEnabled}
-          editing={editing}
-          onOpenSettings={() => {
-            setEditing(false);
-            setSettingsOpen(true);
+          uiOverlayBlocked={uiOverlayBlocked}
+          editing={touchEdit !== null}
+          trialActive={touchEdit?.trialActive ?? false}
+          canUndo={(touchEdit?.history.length ?? 0) > 0}
+          canRedo={(touchEdit?.future.length ?? 0) > 0}
+          onOpenGamePicker={() => {
+            setFeelSettingsOpen(false);
+            setGamePickerOpen(true);
           }}
-          onSetEditing={(next) => {
-            if (next) setSettingsOpen(false);
-            setEditing(next);
+          onOpenFeelSettings={() => {
+            setGamePickerOpen(false);
+            setFeelSettingsOpen(true);
           }}
-          onUpdateProfile={handleUpdateMobileProfile}
-          onOpenProfileManager={() => setProfileManagerOpen(true)}
-          onResetBuiltinProfile={() => handleResetBuiltinProfile(activeMobileProfile.id)}
+          onEnterEditMode={handleEnterEditMode}
+          onDraftChange={handleTouchDraftChange}
+          onPushHistory={handlePushHistory}
+          onUndo={handleTouchUndo}
+          onRedo={handleTouchRedo}
+          onToggleTrial={(trialActive) =>
+            setTouchEdit((prev) => (prev ? { ...prev, trialActive } : prev))
+          }
+          onResetDefault={handleTouchResetDefault}
+          onCancelEdit={() => setTouchEdit(null)}
+          onSaveEdit={handleSaveTouchEdit}
         />
       ) : (
         <GamepadCanvas
           connection={conn}
           session={session}
-          settings={settings}
-          editing={editing}
-          onOpenSettings={() => {
-            setEditing(false);
-            setSettingsOpen(true);
+          settings={classicEdit ? classicEdit.draftSettings : settings}
+          displayName={displayName}
+          buttonScale={buttonScale}
+          uiOverlayBlocked={uiOverlayBlocked}
+          editing={classicEdit !== null}
+          trialActive={classicEdit?.trialActive ?? false}
+          onOpenGamePicker={() => {
+            setFeelSettingsOpen(false);
+            setGamePickerOpen(true);
           }}
-          onSetEditing={(next) => {
-            if (next) setSettingsOpen(false);
-            setEditing(next);
+          onOpenFeelSettings={() => {
+            setGamePickerOpen(false);
+            setFeelSettingsOpen(true);
           }}
-          onChangeSettings={handleChangeSettings}
+          onEnterEditMode={handleEnterEditMode}
+          onToggleTrial={(trialActive) =>
+            setClassicEdit((prev) => (prev ? { ...prev, trialActive } : prev))
+          }
+          onCancelEdit={() => setClassicEdit(null)}
+          onSaveEdit={handleSaveClassicEdit}
+          onChangeSettings={(next) =>
+            setClassicEdit((prev) => (prev ? { ...prev, draftSettings: next } : prev))
+          }
         />
       )}
 
-      <SettingsDrawer
-        open={settingsOpen}
-        settings={settings}
-        activeMobileProfile={activeMobileProfile}
-        mobileProfiles={allMobileProfiles}
-        onClose={() => setSettingsOpen(false)}
-        onUpdate={handlePatchSettings}
-        onUpdateMobileProfile={handleUpdateMobileProfile}
-        onOpenProfileManager={() => {
-          setSettingsOpen(false);
-          setProfileManagerOpen(true);
-        }}
-        onEnterEditMode={() => {
-          setSettingsOpen(false);
-          setEditing(true);
-        }}
-      />
+      {autoToast && (
+        <div className="auto-scheme-toast" role="status">
+          <span>{autoToast}</span>
+          <button type="button" onClick={() => setAutoToast(null)}>
+            知道了
+          </button>
+        </div>
+      )}
 
-      <ProfileManagerModal
-        open={profileManagerOpen}
-        profiles={allMobileProfiles}
-        activeProfileId={activeMobileProfile.id}
-        onClose={() => setProfileManagerOpen(false)}
-        onSelect={(id) => {
-          handlePatchSettings({ activeEngine: 'mobile_hud', activeMobileProfileId: id });
-        }}
+      <GamePickerModal
+        open={gamePickerOpen}
+        activeSchemeId={settings.activeSchemeId}
+        classicPreset={settings.activePreset}
+        activeTouchProfile={activeTouchProfile}
+        userProfiles={userProfiles}
+        onClose={() => setGamePickerOpen(false)}
+        onSelectScheme={handleSelectScheme}
+        onSelectClassicPreset={handleSelectClassicPreset}
         onCreateBlank={handleCreateBlank}
         onDuplicate={handleDuplicateProfile}
         onRename={handleRenameProfile}
@@ -267,11 +485,22 @@ export function App() {
         onImport={handleImportProfile}
       />
 
+      <FeelSettingsDrawer
+        open={feelSettingsOpen}
+        settings={settings}
+        isClassic={isClassic}
+        activeTouchProfile={activeTouchProfile}
+        onClose={() => setFeelSettingsOpen(false)}
+        onUpdateSettings={handlePatchSettings}
+        onUpdateTouchProfile={handleUpdateTouchProfile}
+        onReconnect={() => conn.manualReconnect()}
+      />
+
       {pendingShare && (
         <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="导入分享布局">
           <div className="error-card">
-            <strong>发现分享布局「{pendingShare.name}」</strong>
-            <p>{pendingShare.description || `包含 ${pendingShare.slots.length} 个独立按键槽位`}</p>
+            <strong>发现分享方案「{pendingShare.name}」</strong>
+            <p>{pendingShare.description || `包含 ${pendingShare.slots.length} 个按键`}</p>
             <div className="profile-top-actions" style={{ justifyContent: 'center' }}>
               <button
                 type="button"

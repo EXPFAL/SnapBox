@@ -203,6 +203,7 @@ export class TouchInputAggregator {
   private readonly triggersByPointer = new Map<number, { lt: number; rt: number }>();
   private readonly latchedSlots = new Map<string, XboxInputTarget>();
   private rimSprintActive = false;
+  private rimSprintTarget: XboxInputTarget = { kind: 'button', button: 'LEFT_THUMB' };
   private readonly sticks: Record<StickSide, { pointerId: number; x: number; y: number } | null> = {
     left: null,
     right: null,
@@ -252,6 +253,14 @@ export class TouchInputAggregator {
     return true;
   }
 
+  public setSlotLatch(slotId: string, target: XboxInputTarget | null): void {
+    if (target === null) {
+      this.latchedSlots.delete(slotId);
+    } else {
+      this.latchedSlots.set(slotId, target);
+    }
+  }
+
   public isSlotLatched(slotId: string): boolean {
     return this.latchedSlots.has(slotId);
   }
@@ -260,12 +269,24 @@ export class TouchInputAggregator {
     return Array.from(this.latchedSlots.keys());
   }
 
+  public getLatchedEntries(): Array<{ slotId: string; target: XboxInputTarget }> {
+    return Array.from(this.latchedSlots.entries()).map(([slotId, target]) => ({
+      slotId,
+      target,
+    }));
+  }
+
   public clearAllLatches(): void {
     this.latchedSlots.clear();
   }
 
-  public setRimSprint(active: boolean): void {
+  public setRimSprint(active: boolean, target?: XboxInputTarget): void {
     this.rimSprintActive = active;
+    if (target) {
+      this.rimSprintTarget = target;
+    } else if (!active) {
+      this.rimSprintTarget = { kind: 'button', button: 'LEFT_THUMB' };
+    }
   }
 
   public hasStickOwner(side: StickSide): boolean {
@@ -315,6 +336,7 @@ export class TouchInputAggregator {
     this.triggersByPointer.clear();
     this.latchedSlots.clear();
     this.rimSprintActive = false;
+    this.rimSprintTarget = { kind: 'button', button: 'LEFT_THUMB' };
     this.sticks.left = null;
     this.sticks.right = null;
     return this.getState();
@@ -344,7 +366,10 @@ export class TouchInputAggregator {
     }
 
     if (this.rimSprintActive) {
-      buttons |= ButtonMask.LEFT_THUMB;
+      const m = targetToBitmask(this.rimSprintTarget);
+      buttons |= m.buttons;
+      if (m.lt > lt) lt = m.lt;
+      if (m.rt > rt) rt = m.rt;
     }
 
     const left = this.sticks.left;

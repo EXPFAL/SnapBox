@@ -1,5 +1,5 @@
 import { SLOT_THEMES } from '@snapbox/protocol';
-import { Check, ChevronDown, LayoutGrid, Maximize, RefreshCw, Settings } from 'lucide-react';
+import { ChevronDown, Gamepad2, LayoutGrid, Maximize, SlidersHorizontal } from 'lucide-react';
 import type { ControllerSessionState, SnapBoxConnection } from '../connection';
 
 interface HudBarProps {
@@ -9,8 +9,9 @@ interface HudBarProps {
   activeLabel: string;
   editing: boolean;
   onNicknameChange: (next: string) => void;
-  onOpenSettings: () => void;
-  onToggleEdit: () => void;
+  onOpenGamePicker: () => void;
+  onOpenFeelSettings: () => void;
+  onEnterEditMode: () => void;
 }
 
 export function HudBar({
@@ -20,8 +21,9 @@ export function HudBar({
   activeLabel,
   editing,
   onNicknameChange,
-  onOpenSettings,
-  onToggleEdit,
+  onOpenGamePicker,
+  onOpenFeelSettings,
+  onEnterEditMode,
 }: HudBarProps) {
   const theme = session.slot !== null ? SLOT_THEMES[session.slot] : SLOT_THEMES[0];
 
@@ -36,7 +38,7 @@ export function HudBar({
   return (
     <header className="hud-bar">
       <div className="hud-left">
-        <img src="./snapbox.svg" alt="SnapBox" width="28" height="28" />
+        <img src="./snapbox.svg" alt="SnapBox" width="24" height="24" className="hud-logo" />
         {session.slot !== null && (
           <span className="hud-slot">
             <span className="hud-led-dots" aria-hidden="true">
@@ -59,12 +61,14 @@ export function HudBar({
         />
         <button
           type="button"
-          className="preset-pill preset-pill-btn"
-          onClick={onOpenSettings}
-          title="切换布局或引擎"
+          className="preset-pill preset-pill-btn game-picker-pill"
+          onClick={onOpenGamePicker}
+          aria-label="切换游戏或方案"
+          title="点击切换游戏或手柄模式"
         >
+          <Gamepad2 size={14} />
           <span>{activeLabel}</span>
-          <ChevronDown size={14} />
+          <ChevronDown size={13} />
         </button>
       </div>
 
@@ -72,40 +76,41 @@ export function HudBar({
         <span className={`conn-dot phase-${session.phase}`} />
         <span className="conn-text">
           {session.phase === 'connected'
-            ? `${session.rttMs !== null ? `${session.rttMs.toFixed(0)}ms` : '已连接'}${session.previewMode ? ' · 预览' : ''}`
+            ? `${session.rttMs !== null ? `${session.rttMs.toFixed(0)}ms` : '已连'}${session.previewMode ? '·预览' : ''}`
             : session.phase === 'reconnecting'
-              ? '重连中...'
+              ? '重连中'
               : session.phase === 'error'
                 ? '已断开'
-                : '连接中...'}
+                : '连接中'}
         </span>
       </div>
 
       <div className="hud-right">
-        <button type="button" className="hud-btn" onClick={onOpenSettings} aria-label="设置">
-          <Settings size={16} />
-          <span>设置</span>
+        <button
+          type="button"
+          className="hud-btn"
+          onClick={onOpenFeelSettings}
+          aria-label="手感"
+        >
+          <SlidersHorizontal size={15} />
+          <span>手感</span>
         </button>
         <button
           type="button"
           className={`hud-btn ${editing ? 'is-active' : ''}`}
-          onClick={onToggleEdit}
-          aria-label={editing ? '完成' : '布局'}
+          onClick={onEnterEditMode}
+          aria-label="改键"
         >
-          {editing ? <Check size={16} /> : <LayoutGrid size={16} />}
-          <span>{editing ? '完成' : '布局'}</span>
+          <LayoutGrid size={15} />
+          <span>改键</span>
         </button>
         <button
           type="button"
           className="hud-btn"
-          onClick={() => connection.manualReconnect()}
-          aria-label="重连"
+          onClick={handleFullscreen}
+          aria-label="全屏"
         >
-          <RefreshCw size={16} />
-          <span>重连</span>
-        </button>
-        <button type="button" className="hud-btn" onClick={handleFullscreen} aria-label="全屏">
-          <Maximize size={16} />
+          <Maximize size={15} />
           <span>全屏</span>
         </button>
       </div>

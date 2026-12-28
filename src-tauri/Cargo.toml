@@ -1,6 +1,6 @@
 [package]
 name = "snapbox"
-version = "0.1.0"
+version = "1.0.0"
 description = "SnapBox - Low-latency virtual Xbox controller hub for local multiplayer"
 edition = "2021"
 

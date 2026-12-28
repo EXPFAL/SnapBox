@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILTIN_GAME_CATALOG,
   ButtonMask,
   DEFAULT_GRACE_PERIOD_MS,
   INPUT_FLAG_FORCE_NEUTRAL,
@@ -14,11 +15,13 @@ import {
   decodeRumbleFrame,
   encodeInputFrame,
   encodeRumbleFrame,
+  getGameCatalogEntry,
   isNewerSeq,
   normalizeAxisToI16,
   normalizeTriggerToU8,
   parseClientControlMessage,
   parseServerControlMessage,
+  resolveBuiltinSchemeId,
   serializeControlMessage,
   type InputState,
   type PlayerSlotSummary,
@@ -266,5 +269,37 @@ describe('JSON control signaling', () => {
     expect(() =>
       parseServerControlMessage(JSON.stringify({ type: 'room_lock', locked: 'yes' })),
     ).toThrow(ProtocolError);
+  });
+});
+
+describe('Builtin game catalog helpers', () => {
+  it('exposes the 3 unified generic modes with unique ids and shortCodes', () => {
+    expect(BUILTIN_GAME_CATALOG).toHaveLength(3);
+    expect(new Set(BUILTIN_GAME_CATALOG.map((g) => g.id)).size).toBe(3);
+    expect(new Set(BUILTIN_GAME_CATALOG.map((g) => g.shortCode)).size).toBe(3);
+    expect(BUILTIN_GAME_CATALOG.every((g) => g.category === 'mode')).toBe(true);
+  });
+
+  it('resolves ids, shortCodes, case variants, and legacy builtin ids smoothly', () => {
+    expect(resolveBuiltinSchemeId('party')).toBe('builtin:party_general');
+    expect(resolveBuiltinSchemeId('ACTION')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('builtin:classic_xbox')).toBe('builtin:classic_xbox');
+    expect(resolveBuiltinSchemeId('builtin:mobile_party')).toBe('builtin:party_general');
+    expect(resolveBuiltinSchemeId('builtin:game_overcooked')).toBe('builtin:party_general');
+    expect(resolveBuiltinSchemeId('builtin:game_moving_out')).toBe('builtin:party_general');
+    expect(resolveBuiltinSchemeId('builtin:mobile_coop3d')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('builtin:mobile_physics')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('builtin:mobile_arpg')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('builtin:game_it_takes_two')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('builtin:game_human_fall_flat')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('builtin:game_party_animals')).toBe('builtin:action_general');
+    expect(resolveBuiltinSchemeId('unknown')).toBeNull();
+    expect(resolveBuiltinSchemeId('')).toBeNull();
+    expect(resolveBuiltinSchemeId(null)).toBeNull();
+
+    expect(getGameCatalogEntry('party')?.name).toBe('横版派对');
+    expect(getGameCatalogEntry('action')?.mode).toBe('action_zone');
+    expect(getGameCatalogEntry('classic')?.mode).toBe('classic_xbox');
+    expect(getGameCatalogEntry('nope')).toBeUndefined();
   });
 });
