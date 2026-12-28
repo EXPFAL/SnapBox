@@ -1,0 +1,26 @@
+{
+  "name": "snapbox-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:desktop": "npm --workspace @snapbox/desktop run dev",
+    "dev:controller": "npm --workspace @snapbox/controller run dev",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "build:protocol": "npm --workspace @snapbox/protocol run build",
+    "build:controller": "npm --workspace @snapbox/controller run build",
+    "build:desktop": "npm --workspace @snapbox/desktop run build",
+    "build": "npm run build:protocol && npm run build:controller && npm run build:desktop",
+    "test": "npm --workspace @snapbox/protocol run test",
+    "typecheck": "npm run build:protocol && npm --workspace @snapbox/desktop run typecheck && npm --workspace @snapbox/controller run typecheck"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
