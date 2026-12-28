@@ -20,17 +20,17 @@ export function GamepadVisualizer({
   const pressed = (mask: number) => (b & mask) !== 0;
 
   // Map [-32768, 32767] to visual offset in SVG pixels; screen Y is inverted relative to stick Y.
-  const lsCenterX = 89;
-  const lsCenterY = 82;
-  const lsOffX = (input.lx / 32768) * 11;
-  const lsOffY = -(input.ly / 32768) * 11;
+  const lsCenterX = 84;
+  const lsCenterY = 78;
+  const lsOffX = (input.lx / 32768) * 10.5;
+  const lsOffY = -(input.ly / 32768) * 10.5;
   const lsX = lsCenterX + lsOffX;
   const lsY = lsCenterY + lsOffY;
 
-  const rsCenterX = 187;
+  const rsCenterX = 197;
   const rsCenterY = 114;
-  const rsOffX = (input.rx / 32768) * 11;
-  const rsOffY = -(input.ry / 32768) * 11;
+  const rsOffX = (input.rx / 32768) * 10.5;
+  const rsOffY = -(input.ry / 32768) * 10.5;
   const rsX = rsCenterX + rsOffX;
   const rsY = rsCenterY + rsOffY;
 
@@ -91,7 +91,7 @@ export function GamepadVisualizer({
       </div>
 
       <svg
-        viewBox="12 14 296 156"
+        viewBox="4 14 312 190"
         preserveAspectRatio="xMidYMid meet"
         className="gamepad-svg"
         aria-label="Xbox 手柄实时状态预览"
@@ -104,12 +104,12 @@ export function GamepadVisualizer({
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
-          <linearGradient id={shellGradId} x1="160" y1="34" x2="160" y2="166" gradientUnits="userSpaceOnUse">
+          <linearGradient id={shellGradId} x1="160" y1="30" x2="160" y2="196" gradientUnits="userSpaceOnUse">
             <stop offset="0" stopColor="#2a2842" />
             <stop offset="0.38" stopColor="#1b1a2e" />
             <stop offset="1" stopColor="#12111e" />
           </linearGradient>
-          <linearGradient id={rimGradId} x1="160" y1="36" x2="160" y2="164" gradientUnits="userSpaceOnUse">
+          <linearGradient id={rimGradId} x1="160" y1="30" x2="160" y2="196" gradientUnits="userSpaceOnUse">
             <stop offset="0" stopColor="rgba(255,255,255,0.34)" />
             <stop offset="0.45" stopColor="rgba(255,255,255,0.12)" />
             <stop offset="1" stopColor="rgba(255,255,255,0.05)" />
@@ -129,14 +129,14 @@ export function GamepadVisualizer({
         {largeStrength > 0.05 && (
           <g opacity={Math.min(1, 0.25 + largeStrength * 0.75)} filter={`url(#${glowId})`}>
             <path
-              d="M14 106 C6 118 6 138 16 150"
+              d="M16 126 C8 142 8 164 17 178"
               fill="none"
               stroke={accentColor}
               strokeWidth="2.2"
               strokeLinecap="round"
             />
             <path
-              d="M9 100 C-1 116 -1 142 11 156"
+              d="M11 120 C5 140 5 168 13 184"
               fill="none"
               stroke={accentColor}
               strokeWidth="1.4"
@@ -148,14 +148,14 @@ export function GamepadVisualizer({
         {smallStrength > 0.05 && (
           <g opacity={Math.min(1, 0.25 + smallStrength * 0.75)} filter={`url(#${glowId})`}>
             <path
-              d="M306 106 C314 118 314 138 304 150"
+              d="M304 126 C312 142 312 164 303 178"
               fill="none"
               stroke={accentColor}
               strokeWidth="2.2"
               strokeLinecap="round"
             />
             <path
-              d="M311 100 C321 116 321 142 309 156"
+              d="M309 120 C315 140 315 168 307 184"
               fill="none"
               stroke={accentColor}
               strokeWidth="1.4"
@@ -165,17 +165,17 @@ export function GamepadVisualizer({
           </g>
         )}
 
-        {/* Contoured Bumpers (LB / RB) */}
+        {/* Wrap-around curved Bumpers (LB / RB) */}
         <path
-          d="M52 34 C52 25 60 21 71 21 H102 C107 21 110 24 110 29 V35 H52 Z"
+          d="M54 44 C60 28 78 20 102 20 C114 20 121 23 124 28 L122 36 C102 32 78 35 58 49 Z"
           fill={pressed(ButtonMask.LEFT_SHOULDER) ? accentColor : '#2d2b45'}
           stroke={pressed(ButtonMask.LEFT_SHOULDER) ? '#ffffff' : idleStroke}
           strokeWidth="1.2"
           filter={pressed(ButtonMask.LEFT_SHOULDER) ? `url(#${glowId})` : undefined}
         />
         <text
-          x="81"
-          y="31"
+          x="89"
+          y="32"
           textAnchor="middle"
           className="svg-label"
           fill={pressed(ButtonMask.LEFT_SHOULDER) ? '#090d12' : '#e2e8f0'}
@@ -184,15 +184,15 @@ export function GamepadVisualizer({
         </text>
 
         <path
-          d="M210 35 V29 C210 24 213 21 218 21 H249 C260 21 268 25 268 34 V35 Z"
+          d="M266 44 C260 28 242 20 218 20 C206 20 199 23 196 28 L198 36 C218 32 242 35 262 49 Z"
           fill={pressed(ButtonMask.RIGHT_SHOULDER) ? accentColor : '#2d2b45'}
           stroke={pressed(ButtonMask.RIGHT_SHOULDER) ? '#ffffff' : idleStroke}
           strokeWidth="1.2"
           filter={pressed(ButtonMask.RIGHT_SHOULDER) ? `url(#${glowId})` : undefined}
         />
         <text
-          x="239"
-          y="31"
+          x="231"
+          y="32"
           textAnchor="middle"
           className="svg-label"
           fill={pressed(ButtonMask.RIGHT_SHOULDER) ? '#090d12' : '#e2e8f0'}
@@ -200,9 +200,9 @@ export function GamepadVisualizer({
           RB
         </text>
 
-        {/* Sculpted Controller Silhouette */}
+        {/* Chunky Ergonomic Xbox Series X|S Body Silhouette */}
         <path
-          d="M78 36 H242 C266 36 283 54 290 80 L302 132 C306 151 293 166 276 163 C262 161 250 145 237 134 C227 126 218 123 203 123 H117 C102 123 93 126 83 134 C70 145 58 161 44 163 C27 166 14 151 18 132 L30 80 C37 54 54 36 78 36 Z"
+          d="M160 32 C182 32 198 29 218 30 C246 31 268 42 278 66 C288 90 297 128 298 158 C299 180 286 196 268 196 C252 196 240 183 230 164 C222 149 214 142 198 141 C184 140 174 140 160 140 C146 140 136 140 122 141 C106 142 98 149 90 164 C80 183 68 196 52 196 C34 196 21 180 22 158 C23 128 32 90 42 66 C52 42 74 31 102 30 C122 29 138 32 160 32 Z"
           fill={`url(#${shellGradId})`}
           stroke={`url(#${rimGradId})`}
           strokeWidth="1.5"
@@ -210,67 +210,88 @@ export function GamepadVisualizer({
 
         {/* Subtle recessed palm grip seams */}
         <path
-          d="M52 104 C44 122 39 144 43 159"
+          d="M47 110 C37 136 34 166 42 188"
           fill="none"
           stroke={`url(#${gripGradId})`}
           strokeWidth="1.6"
         />
         <path
-          d="M268 104 C276 122 281 144 277 159"
+          d="M273 110 C283 136 286 166 278 188"
           fill="none"
           stroke={`url(#${gripGradId})`}
           strokeWidth="1.6"
         />
 
-        {/* Center Top Bezel */}
-        <path
-          d="M126 36 H194 L186 52 H134 Z"
-          fill="rgba(0,0,0,0.28)"
-          stroke="rgba(255,255,255,0.06)"
-        />
-
-        {/* Guide / Xbox Button */}
+        {/* High Glossy Xbox Guide Orb */}
         <circle
           cx="160"
-          cy="58"
-          r="11.5"
+          cy="54"
+          r="12"
           fill={pressed(ButtonMask.GUIDE) ? accentColor : '#0f141c'}
-          stroke={active ? accentColor : 'rgba(255,255,255,0.18)'}
+          stroke={active ? accentColor : 'rgba(255,255,255,0.2)'}
           strokeWidth={pressed(ButtonMask.GUIDE) ? '2' : '1.5'}
           filter={pressed(ButtonMask.GUIDE) || active ? `url(#${glowId})` : undefined}
         />
         <path
-          d="M155 53 L165 63 M165 53 L155 63"
-          stroke={pressed(ButtonMask.GUIDE) ? '#090d12' : active ? accentColor : '#94a3b8'}
+          d="M153.5 47.5 Q160 52.5 166.5 60.5 M166.5 47.5 Q160 52.5 153.5 60.5"
+          fill="none"
+          stroke={pressed(ButtonMask.GUIDE) ? '#090d12' : active ? accentColor : '#cbd5e1'}
           strokeWidth="2.1"
           strokeLinecap="round"
         />
 
-        {/* View (Back) & Menu (Start) */}
-        <rect
-          x="125"
-          y="76"
-          width="17"
-          height="10"
-          rx="5"
-          fill={pressed(ButtonMask.BACK) ? accentColor : idleFill}
-          stroke={pressed(ButtonMask.BACK) ? '#fff' : idleStroke}
-          strokeWidth="1"
-          filter={pressed(ButtonMask.BACK) ? `url(#${glowId})` : undefined}
-        />
-        <rect
-          x="178"
-          y="76"
-          width="17"
-          height="10"
-          rx="5"
-          fill={pressed(ButtonMask.START) ? accentColor : idleFill}
-          stroke={pressed(ButtonMask.START) ? '#fff' : idleStroke}
-          strokeWidth="1"
-          filter={pressed(ButtonMask.START) ? `url(#${glowId})` : undefined}
-        />
+        {/* Circular View (Back) & Menu (Start) Buttons */}
+        <g>
+          <circle
+            cx="134"
+            cy="78"
+            r="6"
+            fill={pressed(ButtonMask.BACK) ? accentColor : idleFill}
+            stroke={pressed(ButtonMask.BACK) ? '#fff' : idleStroke}
+            strokeWidth="1"
+            filter={pressed(ButtonMask.BACK) ? `url(#${glowId})` : undefined}
+          />
+          <rect
+            x="130.8"
+            y="75.2"
+            width="4"
+            height="3.4"
+            rx="0.6"
+            fill="none"
+            stroke={pressed(ButtonMask.BACK) ? '#090d12' : '#94a3b8'}
+            strokeWidth="0.8"
+          />
+          <rect
+            x="133.2"
+            y="77.4"
+            width="4"
+            height="3.4"
+            rx="0.6"
+            fill="none"
+            stroke={pressed(ButtonMask.BACK) ? '#090d12' : '#94a3b8'}
+            strokeWidth="0.8"
+          />
+        </g>
 
-        {/* Left Stick Well + Deflection Line + Cap */}
+        <g>
+          <circle
+            cx="186"
+            cy="78"
+            r="6"
+            fill={pressed(ButtonMask.START) ? accentColor : idleFill}
+            stroke={pressed(ButtonMask.START) ? '#fff' : idleStroke}
+            strokeWidth="1"
+            filter={pressed(ButtonMask.START) ? `url(#${glowId})` : undefined}
+          />
+          <path
+            d="M183 75.8h6M183 78h6M183 80.2h6"
+            stroke={pressed(ButtonMask.START) ? '#090d12' : '#94a3b8'}
+            strokeWidth="1"
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* Left Stick Well + Deflection Line + Cap (upper asymmetric) */}
         <circle cx={lsCenterX} cy={lsCenterY} r="23" fill="rgba(5,8,12,0.72)" stroke={idleStroke} />
         <path
           d={`M${lsCenterX} ${lsCenterY - 21}v3M${lsCenterX} ${lsCenterY + 18}v3M${lsCenterX - 21} ${lsCenterY}h3M${lsCenterX + 18} ${lsCenterY}h3`}
@@ -292,7 +313,7 @@ export function GamepadVisualizer({
         <circle
           cx={lsX}
           cy={lsY}
-          r="12"
+          r="12.5"
           fill={pressed(ButtonMask.LEFT_THUMB) ? accentColor : `url(#${capGradId})`}
           stroke={pressed(ButtonMask.LEFT_THUMB) ? '#ffffff' : active ? accentColor : 'rgba(255,255,255,0.28)'}
           strokeWidth="1.5"
@@ -301,39 +322,46 @@ export function GamepadVisualizer({
         <circle
           cx={lsX}
           cy={lsY}
-          r="6.8"
+          r="7.2"
           fill="none"
-          stroke="rgba(255,255,255,0.14)"
+          stroke="rgba(255,255,255,0.16)"
           strokeWidth="1"
         />
 
-        {/* Sculpted Faceted D-Pad Dish */}
-        <g transform="translate(133 114)">
-          <circle cx="0" cy="0" r="21" fill="rgba(5,8,12,0.65)" stroke="rgba(255,255,255,0.08)" />
+        {/* Xbox Series Hybrid Faceted D-Pad Dish */}
+        <g transform="translate(123 114)">
+          <circle cx="0" cy="0" r="20" fill="rgba(5,8,12,0.68)" stroke="rgba(255,255,255,0.12)" />
+          {/* Subtle diagonal facet highlights */}
           <path
-            d="M-6 -6 L-6 -18 Q0 -20 6 -18 L6 -6 Z"
-            fill={pressed(ButtonMask.DPAD_UP) ? accentColor : 'rgba(255,255,255,0.08)'}
+            d="M-6 -6 L-12 -12 M6 -6 L12 -12 M-6 6 L-12 12 M6 6 L12 12"
+            stroke="rgba(255,255,255,0.09)"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M-5.5 -5.5 L-5.5 -17 Q0 -19 5.5 -17 L5.5 -5.5 Z"
+            fill={pressed(ButtonMask.DPAD_UP) ? accentColor : 'rgba(255,255,255,0.1)'}
             filter={pressed(ButtonMask.DPAD_UP) ? `url(#${glowId})` : undefined}
           />
           <path
-            d="M-6 6 L-6 18 Q0 20 6 18 L6 6 Z"
-            fill={pressed(ButtonMask.DPAD_DOWN) ? accentColor : 'rgba(255,255,255,0.08)'}
+            d="M-5.5 5.5 L-5.5 17 Q0 19 5.5 17 L5.5 5.5 Z"
+            fill={pressed(ButtonMask.DPAD_DOWN) ? accentColor : 'rgba(255,255,255,0.1)'}
             filter={pressed(ButtonMask.DPAD_DOWN) ? `url(#${glowId})` : undefined}
           />
           <path
-            d="M-6 -6 L-18 -6 Q-20 0 -18 6 L-6 6 Z"
-            fill={pressed(ButtonMask.DPAD_LEFT) ? accentColor : 'rgba(255,255,255,0.08)'}
+            d="M-5.5 -5.5 L-17 -5.5 Q-19 0 -17 5.5 L-5.5 5.5 Z"
+            fill={pressed(ButtonMask.DPAD_LEFT) ? accentColor : 'rgba(255,255,255,0.1)'}
             filter={pressed(ButtonMask.DPAD_LEFT) ? `url(#${glowId})` : undefined}
           />
           <path
-            d="M6 -6 L18 -6 Q20 0 18 6 L6 6 Z"
-            fill={pressed(ButtonMask.DPAD_RIGHT) ? accentColor : 'rgba(255,255,255,0.08)'}
+            d="M5.5 -5.5 L17 -5.5 Q19 0 17 5.5 L5.5 5.5 Z"
+            fill={pressed(ButtonMask.DPAD_RIGHT) ? accentColor : 'rgba(255,255,255,0.1)'}
             filter={pressed(ButtonMask.DPAD_RIGHT) ? `url(#${glowId})` : undefined}
           />
-          <rect x="-6" y="-6" width="12" height="12" rx="2" fill="rgba(255,255,255,0.06)" />
+          <rect x="-5.5" y="-5.5" width="11" height="11" rx="2" fill="rgba(255,255,255,0.08)" />
         </g>
 
-        {/* Right Stick Well + Deflection Line + Cap */}
+        {/* Right Stick Well + Deflection Line + Cap (lower symmetric with D-Pad) */}
         <circle cx={rsCenterX} cy={rsCenterY} r="21" fill="rgba(5,8,12,0.72)" stroke={idleStroke} />
         <path
           d={`M${rsCenterX} ${rsCenterY - 19}v3M${rsCenterX} ${rsCenterY + 16}v3M${rsCenterX - 19} ${rsCenterY}h3M${rsCenterX + 16} ${rsCenterY}h3`}
@@ -355,7 +383,7 @@ export function GamepadVisualizer({
         <circle
           cx={rsX}
           cy={rsY}
-          r="11"
+          r="11.5"
           fill={pressed(ButtonMask.RIGHT_THUMB) ? accentColor : `url(#${capGradId})`}
           stroke={pressed(ButtonMask.RIGHT_THUMB) ? '#ffffff' : active ? accentColor : 'rgba(255,255,255,0.28)'}
           strokeWidth="1.5"
@@ -364,27 +392,27 @@ export function GamepadVisualizer({
         <circle
           cx={rsX}
           cy={rsY}
-          r="6"
+          r="6.5"
           fill="none"
-          stroke="rgba(255,255,255,0.14)"
+          stroke="rgba(255,255,255,0.16)"
           strokeWidth="1"
         />
 
-        {/* Glossy Jewel ABXY Diamond */}
+        {/* Glossy Jewel ABXY Diamond centered at (236, 78) */}
         <g>
           {/* Y */}
           <circle
-            cx="232"
-            cy="62"
-            r="10.2"
+            cx="236"
+            cy="59.5"
+            r="10.5"
             fill={pressed(ButtonMask.Y) ? '#facc15' : 'rgba(250,204,21,0.12)'}
-            stroke={pressed(ButtonMask.Y) ? '#fef08a' : 'rgba(250,204,21,0.58)'}
+            stroke={pressed(ButtonMask.Y) ? '#fef08a' : 'rgba(250,204,21,0.62)'}
             strokeWidth="1.4"
             filter={pressed(ButtonMask.Y) ? `url(#${glowId})` : undefined}
           />
           <text
-            x="232"
-            y="65.5"
+            x="236"
+            y="63"
             textAnchor="middle"
             className="svg-abxy"
             fill={pressed(ButtonMask.Y) ? '#1c1917' : '#fde047'}
@@ -394,17 +422,17 @@ export function GamepadVisualizer({
 
           {/* X */}
           <circle
-            cx="212"
-            cy="82"
-            r="10.2"
+            cx="217.5"
+            cy="78"
+            r="10.5"
             fill={pressed(ButtonMask.X) ? '#38bdf8' : 'rgba(56,189,248,0.12)'}
-            stroke={pressed(ButtonMask.X) ? '#bae6fd' : 'rgba(56,189,248,0.58)'}
+            stroke={pressed(ButtonMask.X) ? '#bae6fd' : 'rgba(56,189,248,0.62)'}
             strokeWidth="1.4"
             filter={pressed(ButtonMask.X) ? `url(#${glowId})` : undefined}
           />
           <text
-            x="212"
-            y="85.5"
+            x="217.5"
+            y="81.5"
             textAnchor="middle"
             className="svg-abxy"
             fill={pressed(ButtonMask.X) ? '#082f49' : '#7dd3fc'}
@@ -414,17 +442,17 @@ export function GamepadVisualizer({
 
           {/* B */}
           <circle
-            cx="252"
-            cy="82"
-            r="10.2"
+            cx="254.5"
+            cy="78"
+            r="10.5"
             fill={pressed(ButtonMask.B) ? '#f87171' : 'rgba(248,113,113,0.12)'}
-            stroke={pressed(ButtonMask.B) ? '#fecaca' : 'rgba(248,113,113,0.58)'}
+            stroke={pressed(ButtonMask.B) ? '#fecaca' : 'rgba(248,113,113,0.62)'}
             strokeWidth="1.4"
             filter={pressed(ButtonMask.B) ? `url(#${glowId})` : undefined}
           />
           <text
-            x="252"
-            y="85.5"
+            x="254.5"
+            y="81.5"
             textAnchor="middle"
             className="svg-abxy"
             fill={pressed(ButtonMask.B) ? '#450a0a' : '#fca5a5'}
@@ -434,17 +462,17 @@ export function GamepadVisualizer({
 
           {/* A */}
           <circle
-            cx="232"
-            cy="102"
-            r="10.2"
+            cx="236"
+            cy="96.5"
+            r="10.5"
             fill={pressed(ButtonMask.A) ? '#4ade80' : 'rgba(74,222,128,0.12)'}
-            stroke={pressed(ButtonMask.A) ? '#bbf7d0' : 'rgba(74,222,128,0.58)'}
+            stroke={pressed(ButtonMask.A) ? '#bbf7d0' : 'rgba(74,222,128,0.62)'}
             strokeWidth="1.4"
             filter={pressed(ButtonMask.A) ? `url(#${glowId})` : undefined}
           />
           <text
-            x="232"
-            y="105.5"
+            x="236"
+            y="100"
             textAnchor="middle"
             className="svg-abxy"
             fill={pressed(ButtonMask.A) ? '#052e16' : '#86efac'}
