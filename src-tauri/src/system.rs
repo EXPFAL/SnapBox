@@ -58,9 +58,41 @@ pub fn parse_sc_query_output(stdout: &str, stderr: &str, _success: bool) -> Vige
     VigemServiceState::Unknown
 }
 
+pub fn resolve_vigem_service_state(
+    driver_file_exists: bool,
+    stdout: &str,
+    stderr: &str,
+    success: bool,
+) -> VigemServiceState {
+    if !driver_file_exists {
+        return VigemServiceState::NotInstalled;
+    }
+    parse_sc_query_output(stdout, stderr, success)
+}
+
+fn driver_binary_exists() -> bool {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        std::path::Path::new(&root)
+            .join("System32")
+            .join("drivers")
+            .join("ViGEmBus.sys")
+            .exists()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 pub fn detect_vigem_service_state() -> VigemServiceState {
     #[cfg(windows)]
     {
+        let has_binary = driver_binary_exists();
+        if !has_binary {
+            return VigemServiceState::NotInstalled;
+        }
         let mut cmd = Command::new("sc.exe");
         cmd.args(["query", "ViGEmBus"]);
         configure_hidden(&mut cmd);
@@ -68,7 +100,7 @@ pub fn detect_vigem_service_state() -> VigemServiceState {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 let stderr = String::from_utf8_lossy(&out.stderr);
-                parse_sc_query_output(&stdout, &stderr, out.status.success())
+                resolve_vigem_service_state(has_binary, &stdout, &stderr, out.status.success())
             }
             Err(_) => VigemServiceState::Unknown,
         }
@@ -119,12 +151,15 @@ pub fn collect_diagnostics(minimize_to_tray: bool) -> SystemDiagnostics {
 pub fn start_vigem_service_elevated() -> Result<String, String> {
     #[cfg(windows)]
     {
+        if !driver_binary_exists() {
+            return Err("未检测到 ViGEmBus.sys 驱动文件，请先安装 ViGEmBus 驱动。".to_string());
+        }
         let mut cmd = Command::new("powershell.exe");
         cmd.args([
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "Start-Process sc.exe -ArgumentList 'start','ViGEmBus' -Verb RunAs -Wait -WindowStyle Hidden",
+            "Start-Process powershell.exe -ArgumentList '-NoProfile','-Command','sc.exe config ViGEmBus start= demand; sc.exe start ViGEmBus' -Verb RunAs -Wait -WindowStyle Hidden",
         ]);
         configure_hidden(&mut cmd);
         let out = cmd
@@ -260,6 +295,19 @@ mod tests {
         assert_eq!(
             parse_sc_query_output("something unexpected", "", false),
             VigemServiceState::Unknown
+        );
+    }
+
+    #[test]
+    fn orphaned_service_without_driver_file_reports_not_installed() {
+        let stopped = "SERVICE_NAME: ViGEmBus\n        STATE              : 1  STOPPED";
+        assert_eq!(
+            resolve_vigem_service_state(false, stopped, "", true),
+            VigemServiceState::NotInstalled
+        );
+        assert_eq!(
+            resolve_vigem_service_state(true, stopped, "", true),
+            VigemServiceState::Stopped
         );
     }
 }
