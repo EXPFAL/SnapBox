@@ -4,20 +4,22 @@ import { listen } from '@tauri-apps/api/event';
 import {
   AlertTriangle,
   CheckCircle2,
+  Download,
+  ExternalLink,
   Gamepad2,
   Lock,
+  Play,
   QrCode,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Unlock,
 } from 'lucide-react';
-import {
-  DEFAULT_GRACE_PERIOD_MS,
-  PROTOCOL_VERSION,
-} from '@snapbox/protocol';
+import { DEFAULT_GRACE_PERIOD_MS, PROTOCOL_VERSION } from '@snapbox/protocol';
 import { QrConnectModal } from './components/QrConnectModal';
+import { SetupGuideModal } from './components/SetupGuideModal';
 import { SlotCard } from './components/SlotCard';
-import type { NetworkInterfaceInfo, RoomSnapshot } from './types';
+import type { NetworkInterfaceInfo, RoomSnapshot, SystemDiagnostics } from './types';
 
 function createFallbackSnapshot(): RoomSnapshot {
   return {
@@ -42,10 +44,18 @@ function createFallbackSnapshot(): RoomSnapshot {
   };
 }
 
+const DEFAULT_DIAGNOSTICS: SystemDiagnostics = {
+  vigemServiceState: 'unknown',
+  firewallRuleInstalled: false,
+  minimizeToTray: true,
+};
+
 export function App() {
   const [snapshot, setSnapshot] = useState<RoomSnapshot>(() => createFallbackSnapshot());
+  const [diagnostics, setDiagnostics] = useState<SystemDiagnostics>(DEFAULT_DIAGNOSTICS);
   const [interfaces, setInterfaces] = useState<NetworkInterfaceInfo[]>([]);
   const [qrOpen, setQrOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
   const [isTauri, setIsTauri] = useState(true);
   const [reconnectingDriver, setReconnectingDriver] = useState(false);
 
@@ -55,6 +65,15 @@ export function App() {
       setInterfaces(list);
     } catch {
       setInterfaces([]);
+    }
+  }, []);
+
+  const refreshDiagnostics = useCallback(async () => {
+    try {
+      const diag = await invoke<SystemDiagnostics>('get_system_diagnostics');
+      setDiagnostics(diag);
+    } catch {
+      // ignore outside Tauri
     }
   }, []);
 
@@ -74,6 +93,7 @@ export function App() {
       });
 
     void refreshInterfaces();
+    void refreshDiagnostics();
 
     listen<RoomSnapshot>('snapbox://state', (event) => {
       if (active) setSnapshot(event.payload);
@@ -93,7 +113,7 @@ export function App() {
       active = false;
       unlisten?.();
     };
-  }, [refreshInterfaces]);
+  }, [refreshInterfaces, refreshDiagnostics]);
 
   const handleToggleLock = async () => {
     if (!isTauri) return;
@@ -127,9 +147,39 @@ export function App() {
       await invoke('reconnect_vigem');
       const snap = await invoke<RoomSnapshot>('get_room_snapshot');
       setSnapshot(snap);
+      await refreshDiagnostics();
     } finally {
       setReconnectingDriver(false);
     }
+  };
+
+  const handleStartVigem = async () => {
+    if (!isTauri) return;
+    const next = await invoke<RoomSnapshot>('start_vigem_service');
+    setSnapshot(next);
+    await refreshDiagnostics();
+  };
+
+  const handleConfigureFirewall = async () => {
+    if (!isTauri) return;
+    const next = await invoke<SystemDiagnostics>('configure_firewall_rule');
+    setDiagnostics(next);
+  };
+
+  const handleToggleMinimizeToTray = async (enabled: boolean) => {
+    if (!isTauri) return;
+    const next = await invoke<SystemDiagnostics>('set_minimize_to_tray', { enabled });
+    setDiagnostics(next);
+  };
+
+  const handleOpenDownload = async () => {
+    if (!isTauri) return;
+    await invoke('open_vigem_download_page');
+  };
+
+  const handleOpenJoyCpl = async () => {
+    if (!isTauri) return;
+    await invoke('open_joy_cpl');
   };
 
   const handleSelectIp = async (ip: string) => {
@@ -146,6 +196,8 @@ export function App() {
 
   const connectedCount = snapshot.slots.filter((s) => s.state === 'connected').length;
   const connectUrl = `http://${snapshot.selectedIp}:${snapshot.serverPort}/`;
+  const needsAttention =
+    snapshot.driverStatus.mode !== 'connected' || !diagnostics.firewallRuleInstalled;
 
   return (
     <main className="app-shell">
@@ -167,6 +219,16 @@ export function App() {
             <ShieldCheck size={14} />
             v{snapshot.protocolVersion}
           </span>
+
+          <button
+            className="btn btn-secondary btn-with-dot"
+            onClick={() => setSetupOpen(true)}
+            title="驱动、防火墙与托盘设置"
+          >
+            <Settings size={15} />
+            环境与设置
+            {isTauri && needsAttention && <span className="attention-dot" />}
+          </button>
 
           <button
             className={`btn ${snapshot.roomLocked ? 'btn-warn' : 'btn-secondary'}`}
@@ -191,23 +253,59 @@ export function App() {
             <CheckCircle2 size={16} />
             <span>ViGEmBus 虚拟手柄驱动已就绪，手机输入将实时映射为 Xbox 360 手柄。</span>
           </div>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => void handleOpenJoyCpl()}
+            disabled={!isTauri}
+          >
+            <ExternalLink size={13} />
+            打开 joy.cpl
+          </button>
         </div>
       ) : (
         <div className="driver-banner is-preview">
           <div className="driver-banner-info">
             <AlertTriangle size={16} />
             <span>
-              当前为<strong>预览模式</strong>（{snapshot.driverStatus.reason}）。UI 仍完整响应手机输入，如需游戏识别手柄，请启动或安装 ViGEmBus 驱动后重试。
+              当前为<strong>预览模式</strong>（{snapshot.driverStatus.reason}）。UI 仍完整响应手机输入。
             </span>
           </div>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={handleReconnectDriver}
-            disabled={!isTauri || reconnectingDriver}
-          >
-            <RefreshCw size={13} className={reconnectingDriver ? 'spin' : undefined} />
-            {reconnectingDriver ? '检测中...' : '重试连接驱动'}
-          </button>
+          <div className="driver-banner-actions">
+            {diagnostics.vigemServiceState === 'stopped' && (
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleStartVigem()}
+                disabled={!isTauri}
+              >
+                <Play size={13} />
+                一键启动驱动
+              </button>
+            )}
+            {diagnostics.vigemServiceState === 'notInstalled' && (
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => void handleOpenDownload()}
+                disabled={!isTauri}
+              >
+                <Download size={13} />
+                下载驱动
+              </button>
+            )}
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setSetupOpen(true)}
+            >
+              环境向导
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => void handleReconnectDriver()}
+              disabled={!isTauri || reconnectingDriver}
+            >
+              <RefreshCw size={13} className={reconnectingDriver ? 'spin' : undefined} />
+              {reconnectingDriver ? '检测中...' : '重试'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -223,6 +321,28 @@ export function App() {
         ))}
       </section>
 
+      <footer className="statusbar">
+        <div className="statusbar-left">
+          <span>SnapBox v{snapshot.serverVersion}</span>
+          <span>·</span>
+          <span>
+            关闭窗口：{diagnostics.minimizeToTray ? '最小化到系统托盘' : '直接退出'}
+          </span>
+          <span>·</span>
+          <span>
+            防火墙：{diagnostics.firewallRuleInstalled ? '已放行专用网络' : '未配置'}
+          </span>
+        </div>
+        <button
+          className="text-btn"
+          onClick={() => void handleOpenJoyCpl()}
+          disabled={!isTauri}
+        >
+          <ExternalLink size={13} />
+          Windows 手柄测试 (joy.cpl)
+        </button>
+      </footer>
+
       <QrConnectModal
         open={qrOpen}
         onClose={() => setQrOpen(false)}
@@ -233,6 +353,22 @@ export function App() {
         onRefreshInterfaces={refreshInterfaces}
         onSelectIp={handleSelectIp}
         onChangePort={handleChangePort}
+      />
+
+      <SetupGuideModal
+        open={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        diagnostics={diagnostics}
+        driverStatus={snapshot.driverStatus}
+        serverPort={snapshot.serverPort}
+        isTauri={isTauri}
+        onRefresh={refreshDiagnostics}
+        onStartVigem={handleStartVigem}
+        onReconnectVigem={handleReconnectDriver}
+        onOpenDownload={handleOpenDownload}
+        onConfigureFirewall={handleConfigureFirewall}
+        onToggleMinimizeToTray={handleToggleMinimizeToTray}
+        onOpenJoyCpl={handleOpenJoyCpl}
       />
     </main>
   );

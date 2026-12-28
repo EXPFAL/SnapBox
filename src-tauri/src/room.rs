@@ -549,6 +549,35 @@ impl RoomManager {
         Ok(())
     }
 
+    pub fn shutdown_all(&self) {
+        let mut outbound_list = Vec::new();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            for entry in &mut inner.slots {
+                if let Some(tx) = entry.outbound_tx.take() {
+                    outbound_list.push(tx);
+                }
+                entry.reset_to_empty();
+            }
+        }
+
+        let msg = ServerControlMessage::Kick {
+            reason: "主机已退出 SnapBox".to_string(),
+        };
+        let json = serde_json::to_string(&msg).ok();
+        for tx in outbound_list {
+            if let Some(ref text) = json {
+                let _ = tx.send(OutboundWsMessage::Text(text.clone()));
+            }
+            let _ = tx.send(OutboundWsMessage::Close);
+        }
+
+        for slot in 0..MAX_SLOTS as u8 {
+            self.driver.reset_neutral(slot);
+            self.driver.unplug(slot);
+        }
+    }
+
     pub fn set_room_locked(&self, locked: bool) {
         let mut inner = self.inner.lock().unwrap();
         inner.room_locked = locked;

@@ -51,3 +51,11 @@ export interface NetworkInterfaceInfo {
   isPreferred: boolean;
   isVirtual: boolean;
 }
+
+export type VigemServiceState = 'running' | 'stopped' | 'notInstalled' | 'unknown';
+
+export interface SystemDiagnostics {
+  vigemServiceState: VigemServiceState;
+  firewallRuleInstalled: boolean;
+  minimizeToTray: boolean;
+}

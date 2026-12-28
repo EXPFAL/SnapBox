@@ -2,19 +2,30 @@ pub mod network;
 pub mod protocol;
 pub mod room;
 pub mod server;
+pub mod system;
 pub mod vigem;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tokio::sync::mpsc::unbounded_channel;
 
-use crate::network::{default_lan_ip, list_lan_interfaces as discover_interfaces, NetworkInterfaceInfo};
+use crate::network::{
+    default_lan_ip, list_lan_interfaces as discover_interfaces, NetworkInterfaceInfo,
+};
 use crate::protocol::RumbleFrame;
 use crate::room::{RoomManager, RoomSnapshot};
 use crate::server::ServerController;
+use crate::system::{
+    collect_diagnostics, configure_firewall_rule_elevated, open_external_url,
+    open_joy_cpl as launch_joy_cpl, start_vigem_service_elevated, SystemDiagnostics,
+    VIGEM_RELEASE_URL,
+};
 use crate::vigem::{create_default_driver, DriverStatus, RumbleEvent};
 
 const STATE_EVENT_NAME: &str = "snapbox://state";
@@ -23,6 +34,7 @@ pub struct AppState {
     pub room: Arc<RoomManager>,
     pub server: Arc<ServerController>,
     pub selected_ip: Mutex<String>,
+    pub minimize_to_tray: AtomicBool,
 }
 
 impl AppState {
@@ -123,6 +135,98 @@ fn test_rumble(state: State<'_, AppState>, slot: u8, large_motor: u8, small_moto
     });
 }
 
+#[tauri::command]
+fn get_system_diagnostics(state: State<'_, AppState>) -> SystemDiagnostics {
+    collect_diagnostics(state.minimize_to_tray.load(Ordering::Acquire))
+}
+
+#[tauri::command]
+fn set_minimize_to_tray(state: State<'_, AppState>, enabled: bool) -> SystemDiagnostics {
+    state.minimize_to_tray.store(enabled, Ordering::Release);
+    collect_diagnostics(enabled)
+}
+
+#[tauri::command]
+async fn start_vigem_service(state: State<'_, AppState>) -> Result<RoomSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(start_vigem_service_elevated)
+        .await
+        .map_err(|err| format!("任务执行失败：{err}"))??;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    state.room.reconnect_driver();
+    Ok(state.current_snapshot())
+}
+
+#[tauri::command]
+async fn configure_firewall_rule(state: State<'_, AppState>) -> Result<SystemDiagnostics, String> {
+    let port = state.server.current_port();
+    let minimize = state.minimize_to_tray.load(Ordering::Acquire);
+    tauri::async_runtime::spawn_blocking(move || configure_firewall_rule_elevated(port))
+        .await
+        .map_err(|err| format!("任务执行失败：{err}"))??;
+    Ok(collect_diagnostics(minimize))
+}
+
+#[tauri::command]
+fn open_vigem_download_page() -> Result<(), String> {
+    open_external_url(VIGEM_RELEASE_URL)
+}
+
+#[tauri::command]
+fn open_joy_cpl() -> Result<(), String> {
+    launch_joy_cpl()
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let lock_item = MenuItem::with_id(app, "toggle_lock", "切换锁房状态", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, "quit", "退出 SnapBox", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_item, &lock_item, &sep, &quit_item])?;
+
+    let mut builder = TrayIconBuilder::with_id("snapbox-tray")
+        .menu(&menu)
+        .tooltip("SnapBox 虚拟手柄中心")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_main_window(app),
+            "toggle_lock" => {
+                let state = app.state::<AppState>();
+                let locked = state.current_snapshot().room_locked;
+                state.room.set_room_locked(!locked);
+            }
+            "quit" => {
+                app.state::<AppState>().room.shutdown_all();
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    let _tray = builder.build(app)?;
+    Ok(())
+}
+
 fn spawn_background_tasks(app: AppHandle, room: Arc<RoomManager>, server: Arc<ServerController>) {
     // 1. Start LAN HTTP/WebSocket server with fallback port range.
     let server_start = Arc::clone(&server);
@@ -176,15 +280,30 @@ pub fn run() {
             room: Arc::clone(&room),
             server: Arc::clone(&server),
             selected_ip,
+            minimize_to_tray: AtomicBool::new(true),
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                if state.minimize_to_tray.load(Ordering::Acquire) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    state.room.shutdown_all();
+                }
+            }
         })
         .setup(move |app| {
-            // Forward ViGEmBus rumble notifications to RoomManager & clients.
             let room_r = Arc::clone(&room_for_rumble);
             tauri::async_runtime::spawn(async move {
                 while let Some(ev) = rumble_rx.recv().await {
                     room_r.handle_rumble(ev.slot, ev.frame);
                 }
             });
+
+            if let Err(err) = setup_tray(app.handle()) {
+                eprintln!("[tray] failed to initialize system tray: {err}");
+            }
 
             spawn_background_tasks(
                 app.handle().clone(),
@@ -204,6 +323,12 @@ pub fn run() {
             kick_slot,
             reconnect_vigem,
             test_rumble,
+            get_system_diagnostics,
+            set_minimize_to_tray,
+            start_vigem_service,
+            configure_firewall_rule,
+            open_vigem_download_page,
+            open_joy_cpl,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SnapBox application");
