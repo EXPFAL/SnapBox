@@ -195,6 +195,7 @@ body,
   background: rgba(255, 255, 255, 0.025);
   display: grid;
   place-items: center;
+  z-index: 4;
   pointer-events: none;
 }
 
@@ -209,6 +210,7 @@ body,
 .floating-ring-wrap {
   position: absolute;
   transform: translate(-50%, -50%);
+  z-index: 4;
   pointer-events: none;
 }
 

@@ -316,13 +316,8 @@ export function GamepadCanvas({
       rimLatchedRef.current[side] = false;
     }
 
-    // Scale knob CSS offset back into local unscaled element space for fixed sticks.
-    const placementScale =
-      side === 'left' && settings.stickMode === 'fixed'
-        ? layout.left_stick.scale
-        : side === 'right'
-          ? layout.right_stick.scale
-          : 1;
+    // Scale knob CSS offset back into local unscaled element space for both fixed and floating sticks.
+    const placementScale = side === 'left' ? layout.left_stick.scale : layout.right_stick.scale;
     const knobLocalX = step.knobX / placementScale;
     const knobLocalY = step.knobY / placementScale;
     const angleDeg = (Math.atan2(step.knobY, step.knobX) * 180) / Math.PI + 90;
@@ -333,11 +328,11 @@ export function GamepadCanvas({
         setFloatingStick({
           originX: step.originX - canvasRect.left,
           originY: step.originY - canvasRect.top,
-          knobX: step.knobX,
-          knobY: step.knobY,
+          knobX: knobLocalX,
+          knobY: knobLocalY,
           deflection: step.deflection,
           angleDeg,
-          radius: settings.stickTravel,
+          radius: leftRadius,
         });
       }
     } else {
@@ -577,29 +572,32 @@ export function GamepadCanvas({
       )}
 
       <div ref={canvasRef} className={`gamepad-canvas ${editing ? 'show-grid' : ''}`}>
-        {/* Floating left stick capture zone with subtle idle ghost anchor */}
+        {/* Floating left stick capture zone + canvas-aligned visual rings */}
         {!editing && settings.stickMode === 'floating' && layout.left_stick.visible && (
-          <div
-            className="floating-stick-zone"
-            onPointerDown={onFloatingDown}
-            onPointerMove={onFloatingMove}
-            onPointerUp={onFloatingUp}
-            onPointerCancel={onFloatingUp}
-            aria-label="浮动左摇杆区域"
-          >
-            {!floatingStick && (
-              <>
-                <div
-                  className="floating-ghost"
-                  style={{
-                    left: `${Math.min(82, layout.left_stick.x * 2)}%`,
-                    top: `${Math.max(15, Math.min(85, (layout.left_stick.y - 20) / 0.8))}%`,
-                  }}
-                >
-                  <div className="floating-ghost-knob" />
-                </div>
+          <>
+            <div
+              className="floating-stick-zone"
+              onPointerDown={onFloatingDown}
+              onPointerMove={onFloatingMove}
+              onPointerUp={onFloatingUp}
+              onPointerCancel={onFloatingUp}
+              aria-label="浮动左摇杆区域"
+            >
+              {!floatingStick && (
                 <span className="floating-hint">左侧任意按下移动摇杆</span>
-              </>
+              )}
+            </div>
+            {!floatingStick && (
+              <div
+                className="floating-ghost"
+                style={{
+                  left: `${layout.left_stick.x}%`,
+                  top: `${layout.left_stick.y}%`,
+                  transform: `translate(-50%, -50%) scale(${layout.left_stick.scale})`,
+                }}
+              >
+                <div className="floating-ghost-knob" />
+              </div>
             )}
             {floatingStick && (
               <div
@@ -607,6 +605,7 @@ export function GamepadCanvas({
                 style={{
                   left: `${floatingStick.originX}px`,
                   top: `${floatingStick.originY}px`,
+                  transform: `translate(-50%, -50%) scale(${layout.left_stick.scale})`,
                   opacity: settings.globalOpacity,
                 }}
               >
@@ -618,7 +617,7 @@ export function GamepadCanvas({
                 })}
               </div>
             )}
-          </div>
+          </>
         )}
 
         {/* Triggers & Shoulders */}
