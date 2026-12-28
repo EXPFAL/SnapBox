@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react';
-import { ArrowLeftRight, Gamepad2, LogOut, Smartphone, Vibrate, Wifi } from 'lucide-react';
+import { ArrowLeftRight, Gamepad2, LogOut, QrCode, Smartphone, Vibrate, Wifi } from 'lucide-react';
 import { SLOT_THEMES } from '@snapbox/protocol';
 import type { SlotTelemetry } from '../types';
+import { PlayerLedRing } from './BrandMark';
 import { GamepadVisualizer } from './GamepadVisualizer';
 
 interface SlotCardProps {
@@ -9,6 +10,7 @@ interface SlotCardProps {
   onSwap: (from: number, to: number) => void;
   onKick: (slot: number) => void;
   onTestRumble: (slot: number) => void;
+  onOpenQr: () => void;
 }
 
 function clientTypeLabel(type: SlotTelemetry['clientType']): string {
@@ -24,7 +26,14 @@ function clientTypeLabel(type: SlotTelemetry['clientType']): string {
   }
 }
 
-export function SlotCard({ slot, onSwap, onKick, onTestRumble }: SlotCardProps) {
+function rttToneClass(rtt: number | null): string {
+  if (rtt === null) return '';
+  if (rtt < 10) return 'rtt-good';
+  if (rtt < 25) return 'rtt-mid';
+  return 'rtt-slow';
+}
+
+export function SlotCard({ slot, onSwap, onKick, onTestRumble, onOpenQr }: SlotCardProps) {
   const theme = SLOT_THEMES[slot.slot];
   const isConnected = slot.state === 'connected';
   const isReconnecting = slot.state === 'reconnecting';
@@ -38,7 +47,7 @@ export function SlotCard({ slot, onSwap, onKick, onTestRumble }: SlotCardProps) 
       <div className="slot-header">
         <div className="slot-identity">
           <div className="slot-badge">
-            <span className="slot-dot" />
+            <PlayerLedRing slot={slot.slot} color={theme.color} active={isConnected} size={18} />
             <span>{theme.label}</span>
           </div>
           {isOccupied && (
@@ -54,7 +63,7 @@ export function SlotCard({ slot, onSwap, onKick, onTestRumble }: SlotCardProps) 
 
         <div className="slot-status-group">
           {isConnected && (
-            <span className="rtt-pill">
+            <span className={`rtt-pill ${rttToneClass(slot.rttMs)}`}>
               <Wifi size={12} />
               {slot.rttMs !== null ? `${slot.rttMs.toFixed(1)} ms` : '测速中'}
             </span>
@@ -64,7 +73,7 @@ export function SlotCard({ slot, onSwap, onKick, onTestRumble }: SlotCardProps) 
               ? '已连接'
               : isReconnecting
                 ? `保号中 ${slot.graceRemainingSec ?? 0}s`
-                : '等待扫码'}
+                : '空闲'}
           </span>
         </div>
       </div>
@@ -116,11 +125,17 @@ export function SlotCard({ slot, onSwap, onKick, onTestRumble }: SlotCardProps) 
           </div>
         </>
       ) : (
-        <div className="slot-empty-body">
-          <Gamepad2 size={34} opacity={0.28} />
-          <span>等待手机扫码入房</span>
-          <small>支持 iOS Safari / Android Chrome 零安装即连</small>
-        </div>
+        <button type="button" className="slot-empty-body" onClick={onOpenQr}>
+          <div className="empty-orbit">
+            <span className="empty-orbit-ring" />
+            <Gamepad2 size={30} />
+          </div>
+          <span className="empty-title">点击扫码加入 {theme.label}</span>
+          <small>
+            <QrCode size={12} />
+            iOS Safari / Android Chrome 零安装即连
+          </small>
+        </button>
       )}
     </article>
   );

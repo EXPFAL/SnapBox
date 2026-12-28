@@ -100,12 +100,19 @@ export function QrConnectModal({
         </div>
 
         <div className="modal-body">
-          <div className="qr-frame">
-            {qrDataUrl ? (
-              <img src={qrDataUrl} alt={`扫码打开 ${connectUrl}`} width={220} height={220} />
-            ) : (
-              <div className="qr-placeholder">正在生成二维码...</div>
-            )}
+          <div className="qr-snap-card">
+            <span className="qr-corner qr-tl" />
+            <span className="qr-corner qr-tr" />
+            <span className="qr-corner qr-bl" />
+            <span className="qr-corner qr-br" />
+            <div className="qr-frame">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt={`扫码打开 ${connectUrl}`} width={220} height={220} />
+              ) : (
+                <div className="qr-placeholder">正在生成二维码...</div>
+              )}
+            </div>
+            <span className="qr-caption">对准扫码 · 秒变 Xbox 手柄</span>
           </div>
 
           <div className="modal-controls">

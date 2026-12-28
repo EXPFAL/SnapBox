@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  Gamepad2,
   Lock,
   Play,
   QrCode,
@@ -15,7 +14,8 @@ import {
   ShieldCheck,
   Unlock,
 } from 'lucide-react';
-import { DEFAULT_GRACE_PERIOD_MS, PROTOCOL_VERSION } from '@snapbox/protocol';
+import { DEFAULT_GRACE_PERIOD_MS, PROTOCOL_VERSION, SLOT_THEMES } from '@snapbox/protocol';
+import { BrandMark } from './components/BrandMark';
 import { QrConnectModal } from './components/QrConnectModal';
 import { SetupGuideModal } from './components/SetupGuideModal';
 import { SlotCard } from './components/SlotCard';
@@ -203,13 +203,29 @@ export function App() {
     <main className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-icon" aria-hidden="true">
-            <Gamepad2 size={24} />
-          </div>
+          <BrandMark size={44} />
           <div>
-            <h1>SnapBox</h1>
-            <p>
-              局域网地址：<strong>{connectUrl}</strong> · 已连接 {connectedCount}/4
+            <div className="brand-title-row">
+              <h1>SnapBox</h1>
+              <div className="player-pips" title={`已连接 ${connectedCount}/4 位玩家`}>
+                {SLOT_THEMES.map((t) => {
+                  const s = snapshot.slots[t.slot];
+                  const active = s?.state === 'connected';
+                  const reconn = s?.state === 'reconnecting';
+                  return (
+                    <span
+                      key={t.slot}
+                      className={`pip ${active ? 'is-on' : reconn ? 'is-reconn' : ''}`}
+                      style={{ '--pip-color': t.color } as React.CSSProperties}
+                    />
+                  );
+                })}
+                <span className="pip-count">{connectedCount}/4</span>
+              </div>
+            </div>
+            <p className="brand-sub">
+              <span>局域网地址</span>
+              <code>{connectUrl}</code>
             </p>
           </div>
         </div>
@@ -317,6 +333,7 @@ export function App() {
             onSwap={handleSwap}
             onKick={handleKick}
             onTestRumble={handleTestRumble}
+            onOpenQr={() => setQrOpen(true)}
           />
         ))}
       </section>

@@ -213,14 +213,19 @@ export function SetupGuideModal({
                   开启后点击右上角关闭按钮会保留后台服务与手柄连接，可通过右下角托盘菜单退出。
                 </p>
               </div>
-              <input
-                type="checkbox"
-                checked={diagnostics.minimizeToTray}
-                disabled={!isTauri}
-                onChange={(e) =>
-                  void runAction('tray', () => onToggleMinimizeToTray(e.target.checked))
-                }
-              />
+              <label className="ui-switch">
+                <input
+                  type="checkbox"
+                  checked={diagnostics.minimizeToTray}
+                  disabled={!isTauri}
+                  onChange={(e) =>
+                    void runAction('tray', () => onToggleMinimizeToTray(e.target.checked))
+                  }
+                />
+                <span className="ui-switch-track">
+                  <span className="ui-switch-thumb" />
+                </span>
+              </label>
             </label>
           </section>
 

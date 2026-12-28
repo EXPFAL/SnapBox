@@ -473,6 +473,12 @@ export function GamepadCanvas({
         } as CSSProperties
       }
     >
+      <div className="stick-gate-ticks" aria-hidden="true">
+        <span className="tick-n" />
+        <span className="tick-s" />
+        <span className="tick-w" />
+        <span className="tick-e" />
+      </div>
       <div className="stick-rim-glow" />
       <div
         className="stick-deadzone-ring"
@@ -481,7 +487,9 @@ export function GamepadCanvas({
       <div
         className="stick-knob"
         style={{ transform: `translate3d(${knob.x}px, ${knob.y}px, 0)` }}
-      />
+      >
+        <span className="stick-knob-dish" aria-hidden="true" />
+      </div>
     </div>
   );
 
@@ -509,7 +517,14 @@ export function GamepadCanvas({
 
       <header className="hud-bar">
         <div className="hud-left">
-          <span className="hud-slot">{session.slot !== null ? theme.label : '--'}</span>
+          <span className="hud-slot">
+            <span className="hud-led-dots" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <i key={i} className={session.slot === i ? 'is-lit' : ''} />
+              ))}
+            </span>
+            {session.slot !== null ? theme.label : '--'}
+          </span>
           <input
             className="hud-nickname"
             value={nickname}
@@ -630,7 +645,8 @@ export function GamepadCanvas({
             onPointerUp={onTriggerUp}
             onPointerCancel={onTriggerUp}
           >
-            LT
+            <span className="trigger-grip" aria-hidden="true" />
+            <span>LT</span>
           </button>,
         )}
         {renderControlShell(
@@ -666,7 +682,8 @@ export function GamepadCanvas({
             onPointerUp={onTriggerUp}
             onPointerCancel={onTriggerUp}
           >
-            RT
+            <span className="trigger-grip" aria-hidden="true" />
+            <span>RT</span>
           </button>,
         )}
 
@@ -786,7 +803,15 @@ export function GamepadCanvas({
             onPointerCancel={onBtnUp}
             aria-label="Xbox 键"
           >
-            X
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.5" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.6" />
+              <path
+                d="M7.2 7.2L16.8 16.8M16.8 7.2L7.2 16.8"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>,
         )}
         {renderControlShell(

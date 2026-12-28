@@ -73,11 +73,16 @@ export function SettingsDrawer({
             {settings.stickMode === 'floating' && (
               <label className="toggle-row sub-toggle">
                 <span>浮动摇杆圆心跟随（反向变向更跟手）</span>
-                <input
-                  type="checkbox"
-                  checked={settings.floatingFollow}
-                  onChange={(e) => onUpdate({ floatingFollow: e.target.checked })}
-                />
+                <span className="ui-switch">
+                  <input
+                    type="checkbox"
+                    checked={settings.floatingFollow}
+                    onChange={(e) => onUpdate({ floatingFollow: e.target.checked })}
+                  />
+                  <span className="ui-switch-track">
+                    <span className="ui-switch-thumb" />
+                  </span>
+                </span>
               </label>
             )}
           </div>
@@ -177,19 +182,29 @@ export function SettingsDrawer({
           <div className="setting-block toggle-block">
             <label className="toggle-row">
               <span>Android 马达震动反馈</span>
-              <input
-                type="checkbox"
-                checked={settings.hapticsEnabled}
-                onChange={(e) => onUpdate({ hapticsEnabled: e.target.checked })}
-              />
+              <span className="ui-switch">
+                <input
+                  type="checkbox"
+                  checked={settings.hapticsEnabled}
+                  onChange={(e) => onUpdate({ hapticsEnabled: e.target.checked })}
+                />
+                <span className="ui-switch-track">
+                  <span className="ui-switch-thumb" />
+                </span>
+              </span>
             </label>
             <label className="toggle-row">
               <span>屏幕边缘震动脉冲（iOS 推荐）</span>
-              <input
-                type="checkbox"
-                checked={settings.visualRumbleEnabled}
-                onChange={(e) => onUpdate({ visualRumbleEnabled: e.target.checked })}
-              />
+              <span className="ui-switch">
+                <input
+                  type="checkbox"
+                  checked={settings.visualRumbleEnabled}
+                  onChange={(e) => onUpdate({ visualRumbleEnabled: e.target.checked })}
+                />
+                <span className="ui-switch-track">
+                  <span className="ui-switch-thumb" />
+                </span>
+              </span>
             </label>
           </div>
         </div>
