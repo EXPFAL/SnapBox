@@ -4,6 +4,7 @@ import {
   normalizeTriggerToU8,
   type InputState,
 } from '@snapbox/protocol';
+import { targetToBitmask, type XboxInputTarget } from './mobileLayouts.js';
 
 export interface Vector2 {
   x: number;
@@ -147,7 +148,6 @@ export function resolveDpad8Way(dx: number, dy: number, deadRadius: number): num
     return 0;
   }
 
-  // Convert screen Y (+down) to math Y (+up), yielding angle in [-PI, PI].
   const angle = Math.atan2(-dy, dx);
   const octant = Math.round(angle / (Math.PI / 4));
   const normalized = ((octant % 8) + 8) % 8;
@@ -175,14 +175,15 @@ export function resolveDpad8Way(dx: number, dy: number, deadRadius: number): num
 }
 
 /**
- * Pure multi-touch state aggregator indexed by `pointerId`.
- * Isolates every active finger across buttons, 8-way D-Pad, triggers, and sticks
- * so simultaneous touches never cross-fire or get stuck on partial release.
+ * Pure multi-touch state aggregator indexed by `pointerId`, with an independent
+ * Toggle latch layer and optional outer-rim L3 sprint flag.
  */
 export class TouchInputAggregator {
   private readonly buttonsByPointer = new Map<number, number>();
   private readonly dpadByPointer = new Map<number, number>();
-  private readonly triggersByPointer = new Map<number, { side: TriggerSide; value: number }>();
+  private readonly triggersByPointer = new Map<number, { lt: number; rt: number }>();
+  private readonly latchedSlots = new Map<string, XboxInputTarget>();
+  private rimSprintActive = false;
   private readonly sticks: Record<StickSide, { pointerId: number; x: number; y: number } | null> = {
     left: null,
     right: null,
@@ -198,7 +199,54 @@ export class TouchInputAggregator {
 
   public setTrigger(pointerId: number, side: TriggerSide, value: number): void {
     const clamped = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
-    this.triggersByPointer.set(pointerId, { side, value: clamped });
+    const prev = this.triggersByPointer.get(pointerId) ?? { lt: 0, rt: 0 };
+    if (side === 'left') {
+      this.triggersByPointer.set(pointerId, { lt: clamped, rt: prev.rt });
+    } else {
+      this.triggersByPointer.set(pointerId, { lt: prev.lt, rt: clamped });
+    }
+  }
+
+  /**
+   * Bind an arbitrary XboxInputTarget (single button, trigger, or combo) to `pointerId`.
+   */
+  public setBinding(pointerId: number, target: XboxInputTarget): void {
+    const { buttons, lt, rt } = targetToBitmask(target);
+    if (buttons !== 0) {
+      this.buttonsByPointer.set(pointerId, buttons);
+    } else {
+      this.buttonsByPointer.delete(pointerId);
+    }
+    if (lt > 0 || rt > 0) {
+      this.triggersByPointer.set(pointerId, { lt, rt });
+    } else {
+      this.triggersByPointer.delete(pointerId);
+    }
+  }
+
+  public toggleSlotLatch(slotId: string, target: XboxInputTarget): boolean {
+    if (this.latchedSlots.has(slotId)) {
+      this.latchedSlots.delete(slotId);
+      return false;
+    }
+    this.latchedSlots.set(slotId, target);
+    return true;
+  }
+
+  public isSlotLatched(slotId: string): boolean {
+    return this.latchedSlots.has(slotId);
+  }
+
+  public getLatchedSlotIds(): string[] {
+    return Array.from(this.latchedSlots.keys());
+  }
+
+  public clearAllLatches(): void {
+    this.latchedSlots.clear();
+  }
+
+  public setRimSprint(active: boolean): void {
+    this.rimSprintActive = active;
   }
 
   public hasStickOwner(side: StickSide): boolean {
@@ -223,7 +271,7 @@ export class TouchInputAggregator {
   }
 
   /**
-   * Release all bindings associated with a single `pointerId`.
+   * Atomically release all bindings (buttons, triggers, D-Pad, sticks) for `pointerId`.
    * Returns true if any state changed.
    */
   public releasePointer(pointerId: number): boolean {
@@ -246,6 +294,8 @@ export class TouchInputAggregator {
     this.buttonsByPointer.clear();
     this.dpadByPointer.clear();
     this.triggersByPointer.clear();
+    this.latchedSlots.clear();
+    this.rimSprintActive = false;
     this.sticks.left = null;
     this.sticks.right = null;
     return this.getState();
@@ -263,11 +313,19 @@ export class TouchInputAggregator {
     let lt = 0;
     let rt = 0;
     for (const entry of this.triggersByPointer.values()) {
-      if (entry.side === 'left' && entry.value > lt) {
-        lt = entry.value;
-      } else if (entry.side === 'right' && entry.value > rt) {
-        rt = entry.value;
-      }
+      if (entry.lt > lt) lt = entry.lt;
+      if (entry.rt > rt) rt = entry.rt;
+    }
+
+    for (const target of this.latchedSlots.values()) {
+      const m = targetToBitmask(target);
+      buttons |= m.buttons;
+      if (m.lt > lt) lt = m.lt;
+      if (m.rt > rt) rt = m.rt;
+    }
+
+    if (this.rimSprintActive) {
+      buttons |= ButtonMask.LEFT_THUMB;
     }
 
     const left = this.sticks.left;

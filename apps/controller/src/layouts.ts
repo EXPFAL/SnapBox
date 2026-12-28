@@ -1,4 +1,9 @@
 import type { ButtonHapticsMode } from './haptics.js';
+import {
+  sanitizeMobileProfile,
+  type LayoutEngineKind,
+  type MobileHudProfile,
+} from './mobileLayouts.js';
 
 export type LayoutPresetId = 'standard' | 'party' | 'fighting';
 
@@ -20,11 +25,8 @@ export type ControlId =
   | 'r3';
 
 export interface ControlPlacement {
-  /** Center X position as percentage [5, 95] of the playable canvas width. */
   x: number;
-  /** Center Y position as percentage [5, 95] of the playable canvas height. */
   y: number;
-  /** Scale multiplier [0.65, 1.6]. */
   scale: number;
   visible: boolean;
 }
@@ -32,7 +34,10 @@ export interface ControlPlacement {
 export type PresetLayoutConfig = Record<ControlId, ControlPlacement>;
 
 export interface ControllerSettings {
+  schemaVersion: 2;
+  activeEngine: LayoutEngineKind;
   activePreset: LayoutPresetId;
+  activeMobileProfileId: string;
   stickMode: StickMode;
   floatingFollow: boolean;
   stickTravel: number;
@@ -43,6 +48,7 @@ export interface ControllerSettings {
   buttonHaptics: ButtonHapticsMode;
   visualRumbleEnabled: boolean;
   customLayouts: Partial<Record<LayoutPresetId, PresetLayoutConfig>>;
+  mobileProfiles: Record<string, MobileHudProfile>;
 }
 
 export const SETTINGS_STORAGE_KEY = 'snapbox_controller_settings_v1';
@@ -153,7 +159,10 @@ const DEFAULT_LAYOUTS: Record<LayoutPresetId, PresetLayoutConfig> = {
 
 export function createDefaultSettings(): ControllerSettings {
   return {
+    schemaVersion: 2,
+    activeEngine: 'mobile_hud',
     activePreset: 'standard',
+    activeMobileProfileId: 'builtin:mobile_party',
     stickMode: 'fixed',
     floatingFollow: true,
     stickTravel: 54,
@@ -164,6 +173,7 @@ export function createDefaultSettings(): ControllerSettings {
     buttonHaptics: 'light',
     visualRumbleEnabled: true,
     customLayouts: {},
+    mobileProfiles: {},
   };
 }
 
@@ -253,6 +263,10 @@ function isButtonHapticsMode(value: unknown): value is ButtonHapticsMode {
   return value === 'off' || value === 'light' || value === 'medium';
 }
 
+function isEngineKind(value: unknown): value is LayoutEngineKind {
+  return value === 'classic' || value === 'mobile_hud';
+}
+
 function parseCustomLayout(raw: unknown, fallback: PresetLayoutConfig): PresetLayoutConfig | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return undefined;
@@ -287,6 +301,8 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
       return defaults;
     }
     const obj = parsed as Record<string, unknown>;
+    const isLegacyV1 = obj.schemaVersion !== 2;
+
     const customLayouts: Partial<Record<LayoutPresetId, PresetLayoutConfig>> = {};
     if (obj.customLayouts && typeof obj.customLayouts === 'object' && !Array.isArray(obj.customLayouts)) {
       const cl = obj.customLayouts as Record<string, unknown>;
@@ -298,8 +314,29 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
       }
     }
 
+    const mobileProfiles: Record<string, MobileHudProfile> = {};
+    if (obj.mobileProfiles && typeof obj.mobileProfiles === 'object' && !Array.isArray(obj.mobileProfiles)) {
+      for (const [id, entry] of Object.entries(obj.mobileProfiles as Record<string, unknown>)) {
+        const sanitized = sanitizeMobileProfile(entry);
+        if (sanitized) {
+          mobileProfiles[id] = sanitized;
+        }
+      }
+    }
+
     return {
+      schemaVersion: 2,
+      // Legacy v1 users stay on classic engine automatically so their UI never shifts unexpectedly.
+      activeEngine: isLegacyV1
+        ? 'classic'
+        : isEngineKind(obj.activeEngine)
+          ? obj.activeEngine
+          : defaults.activeEngine,
       activePreset: isPresetId(obj.activePreset) ? obj.activePreset : defaults.activePreset,
+      activeMobileProfileId:
+        typeof obj.activeMobileProfileId === 'string' && obj.activeMobileProfileId.trim()
+          ? obj.activeMobileProfileId.trim()
+          : defaults.activeMobileProfileId,
       stickMode: isStickMode(obj.stickMode) ? obj.stickMode : defaults.stickMode,
       floatingFollow:
         typeof obj.floatingFollow === 'boolean' ? obj.floatingFollow : defaults.floatingFollow,
@@ -327,6 +364,7 @@ export function loadControllerSettings(storage?: Storage): ControllerSettings {
           ? obj.visualRumbleEnabled
           : defaults.visualRumbleEnabled,
       customLayouts,
+      mobileProfiles,
     };
   } catch {
     return defaults;

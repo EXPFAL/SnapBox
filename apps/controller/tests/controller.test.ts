@@ -14,6 +14,15 @@ import {
 } from '../src/layouts.js';
 import { HapticsController } from '../src/haptics.js';
 import {
+  BUILTIN_MOBILE_PROFILES,
+  decodeSharePayload,
+  encodeSharePayload,
+  exportProfileToJson,
+  getBuiltinMobileProfile,
+  importProfileFromJson,
+  sanitizeMobileProfile,
+} from '../src/mobileLayouts.js';
+import {
   TouchInputAggregator,
   applyStickCurve,
   computeStickStep,
@@ -203,10 +212,154 @@ describe('layouts and settings persistence', () => {
       }),
     );
     const loaded = loadControllerSettings(store);
+    expect(loaded.schemaVersion).toBe(2);
+    expect(loaded.activeEngine).toBe('classic');
     expect(loaded.activePreset).toBe('party');
     expect(loaded.floatingFollow).toBe(true);
     expect(loaded.stickTravel).toBe(54);
     expect(loaded.buttonHaptics).toBe('light');
+  });
+});
+
+describe('TouchInputAggregator mobile extensions', () => {
+  it('supports Toggle latch layer and clears all latches on resetAll', () => {
+    const agg = new TouchInputAggregator();
+    expect(agg.toggleSlotLatch('grab_l', { kind: 'trigger', side: 'left' })).toBe(true);
+    expect(agg.isSlotLatched('grab_l')).toBe(true);
+    expect(agg.getState().lt).toBe(255);
+
+    // Releasing live pointers leaves latch intact
+    agg.releasePointer(1);
+    expect(agg.getState().lt).toBe(255);
+
+    // Toggle off
+    expect(agg.toggleSlotLatch('grab_l', { kind: 'trigger', side: 'left' })).toBe(false);
+    expect(agg.getState().lt).toBe(0);
+
+    // Re-latch and force resetAll (e.g. backgrounding)
+    agg.toggleSlotLatch('grab_r', { kind: 'trigger', side: 'right' });
+    agg.setRimSprint(true);
+    expect(agg.getState().rt).toBe(255);
+    expect(agg.getState().buttons & ButtonMask.LEFT_THUMB).toBeTruthy();
+
+    const neutral = agg.resetAll();
+    expect(neutral.rt).toBe(0);
+    expect(neutral.buttons).toBe(0);
+    expect(agg.isSlotLatched('grab_r')).toBe(false);
+  });
+
+  it('supports combo multi-button + dual triggers and atomic dragCamera release', () => {
+    const agg = new TouchInputAggregator();
+    agg.setBinding(10, {
+      kind: 'combo',
+      buttons: ['A', 'X'],
+      triggers: ['left', 'right'],
+    });
+    agg.setStick(10, 'right', 0.5, -0.5);
+    // Simultaneous left stick and secondary face button
+    agg.setStick(11, 'left', -1, 0);
+    agg.setButton(12, ButtonMask.B);
+
+    const s1 = agg.getState();
+    expect(s1.buttons).toBe(ButtonMask.A | ButtonMask.X | ButtonMask.B);
+    expect(s1.lt).toBe(255);
+    expect(s1.rt).toBe(255);
+    expect(s1.rx).toBeGreaterThan(0);
+    expect(s1.ry).toBeLessThan(0);
+    expect(s1.lx).toBe(-32768);
+
+    // Releasing pointer 10 atomically clears combo + right stick without touching p11/p12
+    agg.releasePointer(10);
+    const s2 = agg.getState();
+    expect(s2.buttons).toBe(ButtonMask.B);
+    expect(s2.lt).toBe(0);
+    expect(s2.rt).toBe(0);
+    expect(s2.rx).toBe(0);
+    expect(s2.ry).toBe(0);
+    expect(s2.lx).toBe(-32768);
+  });
+});
+
+describe('mobileLayouts and share payloads', () => {
+  it('exposes 4 complete built-in mobile profiles', () => {
+    expect(BUILTIN_MOBILE_PROFILES.map((p) => p.id)).toEqual([
+      'builtin:mobile_party',
+      'builtin:mobile_coop3d',
+      'builtin:mobile_physics',
+      'builtin:mobile_arpg',
+    ]);
+    expect(
+      getBuiltinMobileProfile('builtin:mobile_coop3d').slots.some((s) => s.dragCamera),
+    ).toBe(true);
+    expect(
+      getBuiltinMobileProfile('builtin:mobile_arpg').slots.some((s) => s.dragCamera),
+    ).toBe(true);
+  });
+
+  it('sanitizes out-of-range coordinates, invalid bindings, long labels, and oversized combos', () => {
+    const sanitized = sanitizeMobileProfile({
+      id: 'user:bad_test',
+      name: '测试脏数据',
+      slots: [
+        {
+          id: 's1',
+          x: 999,
+          y: -12,
+          tier: 'primary',
+          scale: 0.1,
+          visible: true,
+          label: '这是一个超过四字的超长标签',
+          binding: {
+            kind: 'combo',
+            buttons: ['A', 'A', 'B', 'X', 'Y', 'START', 'FAKE_KEY'],
+            triggers: ['left', 'right', 'bad'],
+          },
+        },
+        {
+          id: 's2',
+          x: 50,
+          y: 50,
+          tier: 'mini',
+          scale: 1,
+          visible: true,
+          binding: { kind: 'button', button: 'NOT_A_KEY' },
+        },
+      ],
+      leftStick: { zoneWidthPct: 90, travel: 200 },
+      swipeCamera: { sensitivity: 99, gameDeadzoneComp: 0.9 },
+    })!;
+
+    expect(sanitized.slots).toHaveLength(1);
+    expect(sanitized.slots[0].x).toBe(95);
+    expect(sanitized.slots[0].y).toBe(5);
+    expect(sanitized.slots[0].scale).toBe(0.65);
+    expect(Array.from(sanitized.slots[0].label ?? '')).toHaveLength(4);
+    expect(sanitized.slots[0].binding).toEqual({
+      kind: 'combo',
+      buttons: ['A', 'B', 'X', 'Y'],
+      triggers: ['left', 'right'],
+    });
+    expect(sanitized.leftStick.zoneWidthPct).toBe(55);
+    expect(sanitized.leftStick.travel).toBe(72);
+    expect(sanitized.swipeCamera.sensitivity).toBe(2.5);
+    expect(sanitized.swipeCamera.gameDeadzoneComp).toBe(0.3);
+  });
+
+  it('round-trips profile JSON and Base64Url share payloads', () => {
+    const original = getBuiltinMobileProfile('builtin:mobile_physics');
+    original.name = '猛兽派对-抓握';
+    const json = exportProfileToJson(original);
+    const fromJson = importProfileFromJson(json);
+    expect(fromJson.name).toBe('猛兽派对-抓握');
+    expect(fromJson.slots.length).toBe(original.slots.length);
+    expect(fromJson.isBuiltin).toBe(false);
+
+    const encoded = encodeSharePayload(original);
+    const decoded = decodeSharePayload(encoded);
+    expect(decoded.name).toBe('猛兽派对-抓握');
+    expect(decoded.swipeCamera).toEqual(original.swipeCamera);
+    expect(decoded.leftStick).toEqual(original.leftStick);
+    expect(decoded.slots).toEqual(original.slots);
   });
 });
 
